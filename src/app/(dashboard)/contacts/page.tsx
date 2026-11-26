@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Users,
   Building2,
@@ -17,6 +17,7 @@ import {
   Sparkles,
   ArrowRight,
   IndianRupee,
+  Search,
 } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { CrmFilterBar } from '@/components/crm-filter-bar';
@@ -102,6 +103,151 @@ function AddField({ label, value, onChange, type = 'text', placeholder = '' }: {
         className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
       />
     </label>
+  );
+}
+
+function SearchableContactSelect({
+  contacts,
+  selectedContactId,
+  onSelect,
+}: {
+  contacts: any[];
+  selectedContactId?: string;
+  onSelect: (contactId: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  const selectedContact = contacts.find(c => c.id === selectedContactId);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const filteredContacts = contacts.filter(c => {
+    if (!query.trim()) return true;
+    const q = query.toLowerCase();
+    return (
+      (c.name && c.name.toLowerCase().includes(q)) ||
+      (c.organisation && c.organisation.toLowerCase().includes(q)) ||
+      (c.emailNormalized && c.emailNormalized.toLowerCase().includes(q))
+    );
+  }).slice(0, 50);
+
+  return (
+    <div ref={wrapperRef} className="relative mt-1">
+      {selectedContact && !isOpen ? (
+        <div className="flex items-center justify-between rounded-md border border-slate-300 bg-white px-3 py-2 text-xs shadow-sm">
+          <div className="truncate">
+            <span className="font-bold text-slate-900">{selectedContact.name}</span>
+            {selectedContact.organisation && (
+              <span className="ml-1.5 text-slate-500 font-medium">— {selectedContact.organisation}</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 ml-2">
+            <button
+              type="button"
+              onClick={() => {
+                onSelect('');
+                setQuery('');
+              }}
+              title="Clear contact"
+              className="text-slate-400 hover:text-rose-600 p-0.5"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOpen(true)}
+              className="text-indigo-600 font-bold text-[11px] hover:underline"
+            >
+              Change
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <div className="relative flex items-center">
+            <Search className="absolute left-3 w-3.5 h-3.5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Type to search contacts by name, company, or email..."
+              value={query}
+              onFocus={() => setIsOpen(true)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setIsOpen(true);
+              }}
+              className="w-full pl-8 pr-7 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-2.5 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          {isOpen && (
+            <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl py-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect('');
+                  setIsOpen(false);
+                  setQuery('');
+                }}
+                className="w-full px-3 py-1.5 text-left text-slate-500 hover:bg-slate-50 font-medium border-b border-slate-100"
+              >
+                None / Clear selection
+              </button>
+              {filteredContacts.length === 0 ? (
+                <div className="px-3 py-3 text-center text-slate-400 font-medium">
+                  No contacts found matching &ldquo;{query}&rdquo;
+                </div>
+              ) : (
+                filteredContacts.map((contact) => (
+                  <button
+                    key={contact.id}
+                    type="button"
+                    onClick={() => {
+                      onSelect(contact.id);
+                      setIsOpen(false);
+                      setQuery('');
+                    }}
+                    className={`w-full px-3 py-2 text-left hover:bg-indigo-50/80 transition-colors flex items-center justify-between ${
+                      contact.id === selectedContactId ? 'bg-indigo-50 font-bold' : ''
+                    }`}
+                  >
+                    <div className="truncate">
+                      <div className="font-bold text-slate-900">{contact.name}</div>
+                      {contact.organisation && (
+                        <div className="text-[11px] text-slate-500 truncate">{contact.organisation}</div>
+                      )}
+                    </div>
+                    {contact.emailNormalized && (
+                      <span className="font-mono text-[10px] text-slate-400 shrink-0 ml-2">
+                        {contact.emailNormalized}
+                      </span>
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -555,6 +701,16 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
     return matchesSearch && matchesStatus && matchesCountry && matchesOrganization && matchesType;
   });
 
+  const visibleDeals = deals.filter((deal) => {
+    const query = search.trim().toLowerCase();
+    if (!query) return true;
+    const contact = contacts.find(c => c.id === deal.contactId);
+    const company = deal.organizationName || deal.companyName || contact?.organisation || '';
+    const contactName = deal.contactName || contact?.name || '';
+    return [deal.name, contactName, company, deal.description, deal.stage]
+      .some(value => String(value || '').toLowerCase().includes(query));
+  });
+
   const CONTACTS_PER_PAGE = 100;
   const contactPageCount = Math.max(1, Math.ceil(visibleContacts.length / CONTACTS_PER_PAGE));
   const pagedContacts = visibleContacts.slice(
@@ -808,7 +964,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
             <div className="grid min-w-[1500px] grid-cols-8 gap-3 overflow-x-auto">
               {pipelineStages.map(stage => {
                 // Ensure a deal exists in one of the stages and not all
-                const stageDeals = deals.filter(deal => getDealStage(deal) === stage.key);
+                const stageDeals = visibleDeals.filter(deal => getDealStage(deal) === stage.key);
                 const stageContacts = visibleContacts.filter(contact => getContactStage(contact) === stage.key);
                 const stageTotalAmount = stageDeals.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
                 const isOver = dragOverStage === stage.key;
@@ -1087,18 +1243,11 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                 {/* 3. Contact Name */}
                 <div>
                   <label className="text-xs font-bold text-slate-700">Contact Name</label>
-                  <select
-                    value={addForm.contactId || ''}
-                    onChange={(e) => handleContactChangeForDeal(e.target.value)}
-                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
-                  >
-                    <option value="">Select a contact...</option>
-                    {contacts.map(contact => (
-                      <option key={contact.id} value={contact.id}>
-                        {contact.name} {contact.organisation ? `— ${contact.organisation}` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <SearchableContactSelect
+                    contacts={contacts}
+                    selectedContactId={addForm.contactId}
+                    onSelect={(id) => handleContactChangeForDeal(id)}
+                  />
                 </div>
 
                 {/* 4. Stage */}
@@ -1263,18 +1412,18 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               {/* Contact Name */}
               <div>
                 <label className="font-bold text-slate-700">Contact Name</label>
-                <select
-                  value={dealEditForm.contactId || ''}
-                  onChange={(e) => setDealEditForm(f => ({ ...f, contactId: e.target.value }))}
-                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
-                >
-                  <option value="">No Contact Selected</option>
-                  {contacts.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} {c.organisation ? `— ${c.organisation}` : ''}
-                    </option>
-                  ))}
-                </select>
+                <SearchableContactSelect
+                  contacts={contacts}
+                  selectedContactId={dealEditForm.contactId}
+                  onSelect={(id) => {
+                    const c = contacts.find(item => item.id === id);
+                    setDealEditForm(f => ({
+                      ...f,
+                      contactId: id,
+                      companyName: f.companyName || c?.organisation || '',
+                    }));
+                  }}
+                />
               </div>
 
               {/* Stage */}
