@@ -9,9 +9,9 @@ const pipelineStages = [
   { key: 'QUALIFICATION', label: 'Qualification', altKeys: ['NEW', 'QUALIFICATION'] },
   { key: 'OUTREACH', label: 'Outreach', altKeys: ['OUTREACH'] },
   { key: 'NEEDS_ANALYSIS', label: 'Needs Analysis', altKeys: ['NEEDS_ANALYSIS', 'ENGAGED'] },
-  { key: 'DEMO_DONE', label: 'Demo Done', altKeys: ['DEMO_DONE'] },
-  { key: 'PROPOSAL_PRICE_QUOTE', label: 'Proposal', altKeys: ['PROPOSAL_PRICE_QUOTE', 'PROPOSAL'] },
-  { key: 'NEGOTIATION_REVIEW', label: 'Negotiation', altKeys: ['NEGOTIATION_REVIEW', 'NEGOTIATING'] },
+  { key: 'FIRST_CALL', label: 'First Call', altKeys: ['FIRST_CALL', 'DEMO_DONE'] },
+  { key: 'OBJECTIONS_HANDLED', label: 'Objections Handled', altKeys: ['OBJECTIONS_HANDLED', 'PROPOSAL_PRICE_QUOTE'] },
+  { key: 'PROPOSAL', label: 'Proposal', altKeys: ['PROPOSAL', 'NEGOTIATION_REVIEW', 'NEGOTIATING'] },
   { key: 'CLOSED_WON', label: 'Closed Won', altKeys: ['CLOSED_WON', 'COMPLETED'] },
   { key: 'CLOSED_LOST', label: 'Closed Lost', altKeys: ['CLOSED_LOST', 'STALLED', 'OPTED_OUT'] },
 ];
@@ -95,9 +95,12 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
       { dealStage: 'QUALIFICATION', expectedColumn: 'QUALIFICATION' },
       { dealStage: 'OUTREACH', expectedColumn: 'OUTREACH' },
       { dealStage: 'NEEDS_ANALYSIS', expectedColumn: 'NEEDS_ANALYSIS' },
-      { dealStage: 'DEMO_DONE', expectedColumn: 'DEMO_DONE' },
-      { dealStage: 'PROPOSAL_PRICE_QUOTE', expectedColumn: 'PROPOSAL_PRICE_QUOTE' },
-      { dealStage: 'NEGOTIATION_REVIEW', expectedColumn: 'NEGOTIATION_REVIEW' },
+      { dealStage: 'FIRST_CALL', expectedColumn: 'FIRST_CALL' },
+      { dealStage: 'DEMO_DONE', expectedColumn: 'FIRST_CALL' },
+      { dealStage: 'OBJECTIONS_HANDLED', expectedColumn: 'OBJECTIONS_HANDLED' },
+      { dealStage: 'PROPOSAL_PRICE_QUOTE', expectedColumn: 'OBJECTIONS_HANDLED' },
+      { dealStage: 'PROPOSAL', expectedColumn: 'PROPOSAL' },
+      { dealStage: 'NEGOTIATION_REVIEW', expectedColumn: 'PROPOSAL' },
       { dealStage: 'CLOSED_WON', expectedColumn: 'CLOSED_WON' },
       { dealStage: 'CLOSED_LOST', expectedColumn: 'CLOSED_LOST' },
     ];
@@ -139,11 +142,11 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
     expect(patchRes.status).toBe(200);
     const updated = await patchRes.json();
     expect(updated.deal.stage).toBe('PROPOSAL_PRICE_QUOTE');
-    expect(getDealStage(updated.deal)).toBe('PROPOSAL_PRICE_QUOTE');
+    expect(getDealStage(updated.deal)).toBe('OBJECTIONS_HANDLED');
 
-    // 3. Verify it is strictly in Proposal and NOT in any other stage
+    // 3. Verify it is strictly in Objections Handled and NOT in any other stage
     const matchingColumns = pipelineStages.filter(s => s.key === getDealStage(updated.deal));
-    expect(matchingColumns.map(s => s.key)).toEqual(['PROPOSAL_PRICE_QUOTE']);
+    expect(matchingColumns.map(s => s.key)).toEqual(['OBJECTIONS_HANDLED']);
   });
 
   it('edits deal details (amount, description, closingDate) and supports deletion', async () => {

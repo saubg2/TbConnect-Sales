@@ -57,9 +57,9 @@ const pipelineStages = [
   { key: 'QUALIFICATION', label: 'Qualification', altKeys: ['NEW', 'QUALIFICATION'] },
   { key: 'OUTREACH', label: 'Outreach', altKeys: ['OUTREACH'] },
   { key: 'NEEDS_ANALYSIS', label: 'Needs Analysis', altKeys: ['NEEDS_ANALYSIS', 'ENGAGED'] },
-  { key: 'DEMO_DONE', label: 'Demo Done', altKeys: ['DEMO_DONE'] },
-  { key: 'PROPOSAL_PRICE_QUOTE', label: 'Proposal', altKeys: ['PROPOSAL_PRICE_QUOTE', 'PROPOSAL'] },
-  { key: 'NEGOTIATION_REVIEW', label: 'Negotiation', altKeys: ['NEGOTIATION_REVIEW', 'NEGOTIATING'] },
+  { key: 'FIRST_CALL', label: 'First Call', altKeys: ['FIRST_CALL', 'DEMO_DONE'] },
+  { key: 'OBJECTIONS_HANDLED', label: 'Objections Handled', altKeys: ['OBJECTIONS_HANDLED', 'PROPOSAL_PRICE_QUOTE'] },
+  { key: 'PROPOSAL', label: 'Proposal', altKeys: ['PROPOSAL', 'NEGOTIATION_REVIEW', 'NEGOTIATING'] },
   { key: 'CLOSED_WON', label: 'Closed Won', altKeys: ['CLOSED_WON', 'COMPLETED'] },
   { key: 'CLOSED_LOST', label: 'Closed Lost', altKeys: ['CLOSED_LOST', 'STALLED', 'OPTED_OUT'] },
 ];
@@ -1113,9 +1113,9 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                     <option value="QUALIFICATION">Qualification</option>
                     <option value="OUTREACH">Outreach</option>
                     <option value="NEEDS_ANALYSIS">Needs Analysis</option>
-                    <option value="DEMO_DONE">Demo Done</option>
-                    <option value="PROPOSAL_PRICE_QUOTE">Proposal / Price Quote</option>
-                    <option value="NEGOTIATION_REVIEW">Negotiation / Review</option>
+                    <option value="FIRST_CALL">First Call</option>
+                    <option value="OBJECTIONS_HANDLED">Objections Handled</option>
+                    <option value="PROPOSAL">Proposal</option>
                     <option value="CLOSED_WON">Closed Won</option>
                     <option value="CLOSED_LOST">Closed Lost</option>
                   </select>
@@ -1288,9 +1288,9 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                   <option value="QUALIFICATION">Qualification</option>
                   <option value="OUTREACH">Outreach</option>
                   <option value="NEEDS_ANALYSIS">Needs Analysis</option>
-                  <option value="DEMO_DONE">Demo Done</option>
-                  <option value="PROPOSAL_PRICE_QUOTE">Proposal / Price Quote</option>
-                  <option value="NEGOTIATION_REVIEW">Negotiation / Review</option>
+                  <option value="FIRST_CALL">First Call</option>
+                  <option value="OBJECTIONS_HANDLED">Objections Handled</option>
+                  <option value="PROPOSAL">Proposal</option>
                   <option value="CLOSED_WON">Closed Won</option>
                   <option value="CLOSED_LOST">Closed Lost</option>
                 </select>
