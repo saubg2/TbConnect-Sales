@@ -15,6 +15,7 @@ import {
   Key,
 } from 'lucide-react';
 import Link from 'next/link';
+import { AppHeader } from '@/components/app-header';
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(false);
@@ -131,44 +132,16 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="sketch-page min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
-      {/* Top Navbar */}
-      <header className="border-b-2 border-slate-200 bg-white sticky top-0 z-10 px-6 py-4 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-sm font-semibold text-slate-700 hover:text-slate-900 transition">
-            ← Home
-          </Link>
-          <span className="text-slate-300">|</span>
-          <Link href="/contacts" className="text-sm font-semibold text-slate-700 hover:text-slate-900 transition">
-            Contacts
-          </Link>
-          <span className="text-slate-300">|</span>
-          <Link href="/agents" className="text-sm font-semibold text-slate-700 hover:text-slate-900 transition">
-            Agents
-          </Link>
-          <span className="text-slate-300">|</span>
-          <Link href="/inbox" className="text-sm font-semibold text-slate-700 hover:text-slate-900 transition">
-            Inbox
-          </Link>
-          <span className="text-slate-300">|</span>
-          <Link href="/actions" className="text-sm font-semibold text-slate-700 hover:text-slate-900 transition">
-            Actions
-          </Link>
-          <span className="text-slate-300">|</span>
-          <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5 text-indigo-600" />
-            <h1 className="text-base font-black text-slate-900">Settings</h1>
-          </div>
-        </div>
-
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
+      <AppHeader actions={
         <button
           onClick={fetchSettings}
           disabled={loading}
-          className="p-2 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border-2 border-slate-300 shadow-sm transition"
+          className="p-2 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 shadow-sm transition"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
         </button>
-      </header>
+      } />
 
       {/* Main Settings Sections */}
       <main className="flex-1 p-6 max-w-5xl w-full mx-auto space-y-8">

@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 :root {
-  --background: #f1f5f9;
-  --foreground: #020617;
+  --background: #f8fafc;
+  --foreground: #0f172a;
 }
 
 body {
@@ -12,121 +12,38 @@ body {
   background: var(--background);
   font-size: 15px;
   line-height: 1.6;
-  font-family: Roboto, Arial, Helvetica, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Shared monochrome sketch language for every application surface. */
+/* Crisp, clean, bright modern layout */
 .sketch-page {
-  background: #fbfaf7 !important;
-  color: #24231f !important;
+  background: #f8fafc;
+  color: #0f172a;
 }
 
-.sketch-page [class*="bg-slate-"],
-.sketch-page [class*="bg-neutral-"] {
-  background-color: #f3f0e8 !important;
+/* Keep table clean and readable */
+table th,
+table td {
+  border-left-color: transparent;
+  border-right-color: transparent;
 }
 
-.sketch-page [class*="bg-indigo-50"] {
-  background-color: #f0f2f6 !important;
+/* Custom scrollbar for clean appearance */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-.sketch-page [class*="bg-emerald-50"] {
-  background-color: #f4f2ec !important;
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
 }
 
-.sketch-page [class*="bg-amber-50"] {
-  background-color: #faf3e3 !important;
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
 }
 
-.sketch-page [class*="bg-rose-50"] {
-  background-color: #f8eeee !important;
-}
-
-.sketch-page [class*="bg-sky-50"] {
-  background-color: #eef3f4 !important;
-}
-
-.sketch-page [class*="bg-indigo-6"],
-.sketch-page [class*="bg-indigo-7"],
-.sketch-page [class*="bg-emerald-6"],
-.sketch-page [class*="bg-emerald-7"],
-.sketch-page [class*="bg-rose-6"],
-.sketch-page [class*="bg-rose-7"],
-.sketch-page [class*="bg-sky-6"],
-.sketch-page [class*="bg-sky-7"] {
-  background-color: #000 !important;
-  color: #fff !important;
-}
-
-.sketch-page [class*="text-slate-"],
-.sketch-page [class*="text-neutral-"],
-.sketch-page [class*="text-indigo-"],
-.sketch-page [class*="text-emerald-"],
-.sketch-page [class*="text-amber-"],
-.sketch-page [class*="text-rose-"],
-.sketch-page [class*="text-sky-"] {
-  color: #33312c !important;
-}
-
-.sketch-page [class*="bg-indigo-6"] [class*="text-"],
-.sketch-page [class*="bg-emerald-6"] [class*="text-"],
-.sketch-page [class*="bg-rose-6"] [class*="text-"],
-.sketch-page [class*="bg-sky-6"] [class*="text-"] {
-  color: #fff !important;
-}
-
-.sketch-page [class*="border-slate-"],
-.sketch-page [class*="border-neutral-"],
-.sketch-page [class*="border-indigo-"],
-.sketch-page [class*="border-emerald-"],
-.sketch-page [class*="border-amber-"],
-.sketch-page [class*="border-rose-"],
-.sketch-page [class*="border-sky-"] {
-  border-color: #e7e2d8 !important;
-}
-
-.sketch-page [class*="shadow"] {
-  box-shadow: 0 1px 2px rgb(60 54 44 / 7%) !important;
-}
-
-.sketch-page .rounded,
-.sketch-page [class*="rounded-"] {
-  border-radius: 5px !important;
-}
-
-.sketch-page input,
-.sketch-page textarea,
-.sketch-page select {
-  border-color: #000 !important;
-  background: #fff !important;
-  color: #000 !important;
-}
-
-.sketch-page button,
-.sketch-page a {
-  box-shadow: none !important;
-}
-
-/* Keep the CRM grid readable without drawing a box around every cell. */
-.sketch-page table th,
-.sketch-page table td {
-  border-left-color: transparent !important;
-  border-right-color: transparent !important;
-}
-
-.sketch-page table tr {
-  border-color: #ebe7df !important;
-}
-
-.sketch-page section,
-.sketch-page aside,
-.sketch-page main > div {
-  border-color: transparent !important;
-}
-
-.sketch-page input,
-.sketch-page textarea,
-.sketch-page select {
-  border-color: #d8d3c9 !important;
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }

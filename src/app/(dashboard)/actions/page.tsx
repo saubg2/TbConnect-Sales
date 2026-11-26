@@ -148,7 +148,7 @@ export default function ActionsPage() {
   };
 
   return (
-    <div className="sketch-page min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
       <AppHeader actions={
         <>
           {/* Emergency Stop Button */}

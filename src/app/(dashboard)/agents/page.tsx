@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { AppHeader } from '@/components/app-header';
 import {
   Bot,
   Sparkles,
@@ -160,36 +161,8 @@ export default function AgentsPage() {
   };
 
   return (
-    <div className="sketch-page min-h-screen bg-slate-100 text-slate-900 flex flex-col font-sans">
-      {/* Top Navbar */}
-      <header className="border-b border-slate-300 bg-white sticky top-0 z-10 px-8 py-5 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-4">
-          <Link href="/" className="text-sm font-bold text-slate-700 hover:text-indigo-600 transition">
-            ← Home
-          </Link>
-          <span className="text-slate-300 font-bold">|</span>
-          <Link href="/contacts" className="text-sm font-semibold text-slate-700 hover:text-indigo-600 transition">
-            Contacts
-          </Link>
-          <span className="text-slate-300 font-bold">|</span>
-          <div className="flex items-center gap-2">
-            <Bot className="w-5 h-5 text-emerald-600" />
-            <h1 className="text-lg font-black text-slate-900">Agent Studio</h1>
-          </div>
-          <span className="text-slate-300 font-bold">|</span>
-          <Link href="/inbox" className="text-sm font-semibold text-slate-700 hover:text-indigo-600 transition">
-            Inbox
-          </Link>
-          <span className="text-slate-300 font-bold">|</span>
-          <Link href="/actions" className="text-sm font-semibold text-slate-700 hover:text-indigo-600 transition">
-            Actions
-          </Link>
-          <span className="text-slate-300 font-bold">|</span>
-          <Link href="/settings" className="text-sm font-semibold text-slate-700 hover:text-indigo-600 transition">
-            Settings
-          </Link>
-        </div>
-
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
+      <AppHeader actions={
         <div className="flex items-center gap-3">
           {saveSuccess && (
             <span className="flex items-center gap-1.5 text-xs text-emerald-800 bg-emerald-50 border border-emerald-300 px-3 py-1.5 rounded-lg font-bold">
@@ -199,13 +172,13 @@ export default function AgentsPage() {
           <button
             onClick={handleSave}
             disabled={saving || !selectedAgent}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow transition disabled:opacity-50"
+            className="flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition disabled:opacity-50"
           >
             <Save className={`w-4 h-4 ${saving ? 'animate-spin' : ''}`} />
             {saving ? 'Saving...' : 'Save Configuration'}
           </button>
         </div>
-      </header>
+      } />
 
       {/* Main Body */}
       <div className="flex-1 max-w-7xl w-full mx-auto p-8 grid grid-cols-1 lg:grid-cols-3 gap-8">

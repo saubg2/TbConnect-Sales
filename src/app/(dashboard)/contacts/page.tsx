@@ -54,13 +54,13 @@ function AddField({ label, value, onChange, type = 'text' }: {
   type?: string;
 }) {
   return (
-    <label className="space-y-1 text-xs font-bold">
+    <label className="space-y-1 text-xs font-bold text-slate-700">
       {label}
       <input
         type={type}
         value={value || ''}
         onChange={event => onChange(event.target.value)}
-        className="w-full border border-black bg-white px-2 py-2 font-medium"
+        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
       />
     </label>
   );
@@ -77,7 +77,7 @@ export default function ContactsPage() {
   const [countryFilters, setCountryFilters] = useState<string[]>([]);
   const [organizationFilters, setOrganizationFilters] = useState<string[]>([]);
   const [typeFilters, setTypeFilters] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState<CrmTab>('contacts');
+  const [activeTab, setActiveTab] = useState<CrmTab>('pipeline');
 
   // Modal & Drawer State
   const [showImportModal, setShowImportModal] = useState(false);
@@ -117,8 +117,10 @@ export default function ContactsPage() {
     fetchContacts();
     const params = new URLSearchParams(window.location.search);
     const requestedTab = params.get('tab');
-    if (requestedTab === 'contacts' || requestedTab === 'organizations' || requestedTab === 'pipeline') {
-      setActiveTab(requestedTab);
+    if (requestedTab === 'contacts' || requestedTab === 'organizations' || requestedTab === 'pipeline' || requestedTab === 'leads') {
+      setActiveTab(requestedTab === 'leads' ? 'pipeline' : (requestedTab as CrmTab));
+    } else {
+      setActiveTab('pipeline');
     }
     const requestedOrganization = params.get('organization');
     if (requestedOrganization) setOrganizationFilters([requestedOrganization]);
@@ -337,21 +339,21 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
   ];
 
   return (
-    <div className="sketch-page min-h-screen bg-white text-black font-sans">
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col">
       <AppHeader actions={
         <div className="flex items-center gap-2">
           <button
             onClick={() => { setShowAddModal(true); setAddError(null); }}
-            className="flex items-center gap-1.5 border border-black bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-neutral-100"
+            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 hover:text-slate-900"
           >
             <Plus className="h-4 w-4" /> Add
           </button>
-        <button
+          <button
             onClick={() => {
               setShowImportModal(true);
               setImportResult(null);
             }}
-            className="flex items-center gap-1.5 border border-black bg-black px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800"
+            className="flex items-center gap-1.5 rounded-md border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800"
           >
             <Upload className="w-4 h-4" />
             Import CSV
@@ -360,21 +362,23 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
       } />
 
       <main className="w-full px-5 py-4 space-y-3">
-        <div className="flex items-end justify-between border-b border-black">
-          <div className="flex items-end">
+        <div className="flex items-end justify-between border-b border-slate-200">
+          <div className="flex items-end gap-1">
             {([
+              ['pipeline', 'Leads', KanbanSquare],
               ['contacts', 'Contacts', Users],
               ['organizations', 'Organizations', Building2],
-              ['pipeline', 'Leads Pipeline', KanbanSquare],
             ] as const).map(([key, label, Icon]) => (
               <button
                 key={key}
                 onClick={() => selectTab(key)}
-                className={`flex items-center gap-2 border-x border-t border-black px-5 py-2 text-xs font-black ${
-                  activeTab === key ? 'bg-black text-white' : 'bg-white text-black hover:bg-neutral-100'
+                className={`flex items-center gap-2 rounded-t-lg border-x border-t px-5 py-2.5 text-xs font-bold transition ${
+                  activeTab === key
+                    ? 'border-slate-200 bg-white text-slate-900 shadow-sm -mb-[1px]'
+                    : 'border-transparent text-slate-500 hover:text-slate-900 hover:bg-slate-100/60'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className={`h-4 w-4 ${activeTab === key ? 'text-indigo-600' : 'text-slate-400'}`} />
                 {label}
               </button>
             ))}

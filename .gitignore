@@ -40,3 +40,4 @@ next-env.d.ts
 # pglite test storage
 .pgdata
 supabase/.temp/
+/.pnpm-store
