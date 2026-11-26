@@ -12,6 +12,11 @@ import {
   FileSpreadsheet,
   Plus,
   X,
+  Calendar,
+  Trash2,
+  Sparkles,
+  ArrowRight,
+  IndianRupee,
 } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { CrmFilterBar } from '@/components/crm-filter-bar';
@@ -32,6 +37,7 @@ const countryName = (value: unknown) => {
   }
   return country;
 };
+
 type OrganizationSummary = {
   id: string | null;
   name: string;
@@ -47,11 +53,43 @@ type OrganizationSummary = {
   stages: Set<string>;
 };
 
-function AddField({ label, value, onChange, type = 'text' }: {
+const pipelineStages = [
+  { key: 'QUALIFICATION', label: 'Qualification', altKeys: ['NEW', 'QUALIFICATION'] },
+  { key: 'OUTREACH', label: 'Outreach', altKeys: ['OUTREACH'] },
+  { key: 'NEEDS_ANALYSIS', label: 'Needs Analysis', altKeys: ['NEEDS_ANALYSIS', 'ENGAGED'] },
+  { key: 'DEMO_DONE', label: 'Demo Done', altKeys: ['DEMO_DONE'] },
+  { key: 'PROPOSAL_PRICE_QUOTE', label: 'Proposal', altKeys: ['PROPOSAL_PRICE_QUOTE', 'PROPOSAL'] },
+  { key: 'NEGOTIATION_REVIEW', label: 'Negotiation', altKeys: ['NEGOTIATION_REVIEW', 'NEGOTIATING'] },
+  { key: 'CLOSED_WON', label: 'Closed Won', altKeys: ['CLOSED_WON', 'COMPLETED'] },
+  { key: 'CLOSED_LOST', label: 'Closed Lost', altKeys: ['CLOSED_LOST', 'STALLED', 'OPTED_OUT'] },
+];
+
+const getDealStage = (deal: any): string => {
+  const s = String(deal?.stage || '').toUpperCase();
+  for (const stage of pipelineStages) {
+    if (stage.key === s || stage.altKeys.includes(s)) {
+      return stage.key;
+    }
+  }
+  return 'QUALIFICATION';
+};
+
+const getContactStage = (contact: any): string => {
+  const s = String(contact?.stage || 'NEW').toUpperCase();
+  for (const stage of pipelineStages) {
+    if (stage.key === s || stage.altKeys.includes(s)) {
+      return stage.key;
+    }
+  }
+  return 'QUALIFICATION';
+};
+
+function AddField({ label, value, onChange, type = 'text', placeholder = '' }: {
   label: string;
   value?: string;
   onChange: (value: string) => void;
   type?: string;
+  placeholder?: string;
 }) {
   return (
     <label className="space-y-1 text-xs font-bold text-slate-700">
@@ -59,8 +97,9 @@ function AddField({ label, value, onChange, type = 'text' }: {
       <input
         type={type}
         value={value || ''}
+        placeholder={placeholder}
         onChange={event => onChange(event.target.value)}
-        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
+        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
       />
     </label>
   );
@@ -79,13 +118,26 @@ export default function ContactsPage() {
   const [typeFilters, setTypeFilters] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<CrmTab>('pipeline');
 
+  // Drag and drop state
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [draggingType, setDraggingType] = useState<'deal' | 'contact' | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null);
+
   // Modal & Drawer State
   const [showImportModal, setShowImportModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [addKind, setAddKind] = useState<'contact' | 'organization' | 'lead'>('contact');
+  const [addKind, setAddKind] = useState<'lead' | 'contact' | 'organization'>('lead');
   const [addForm, setAddForm] = useState<Record<string, string>>({ stage: 'QUALIFICATION', probability: '10' });
+  const [isCustomDealName, setIsCustomDealName] = useState(false);
   const [addLoading, setAddLoading] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+
+  // Deal Drawer state
+  const [selectedDeal, setSelectedDeal] = useState<any | null>(null);
+  const [dealEditForm, setDealEditForm] = useState<Record<string, string>>({});
+  const [dealSaving, setDealSaving] = useState(false);
+  const [dealError, setDealError] = useState<string | null>(null);
+
   const [csvInput, setCsvInput] = useState('');
   const [importLoading, setImportLoading] = useState(false);
   const [importResult, setImportResult] = useState<any>(null);
@@ -198,23 +250,116 @@ export default function ContactsPage() {
     }
   };
 
+  // Auto-generate Deal name when Contact or Company changes (unless customized by user)
+  const computeDealName = (personName: string, companyName: string) => {
+    const p = personName.trim();
+    const c = companyName.trim();
+    if (p && c) return `${p} + ${c}`;
+    return p || c || '';
+  };
+
+  const handleContactChangeForDeal = (contactId: string) => {
+    const contact = contacts.find(c => c.id === contactId);
+    const personName = contact ? contact.name : '';
+    const compName = addForm.companyName || contact?.organisation || '';
+    const nextForm: Record<string, string> = {
+      ...addForm,
+      contactId,
+    };
+    if (!addForm.companyName && contact?.organisation) {
+      nextForm.companyName = contact.organisation;
+    }
+    if (contact?.organizationId && !addForm.organizationId) {
+      nextForm.organizationId = contact.organizationId;
+    }
+    if (!isCustomDealName) {
+      nextForm.name = computeDealName(personName, compName);
+    }
+    setAddForm(nextForm);
+  };
+
+  const handleCompanyChangeForDeal = (companyName: string) => {
+    const contact = contacts.find(c => c.id === addForm.contactId);
+    const personName = contact ? contact.name : '';
+    const matchingOrg = organizations.find(o => canonicalOrganization(o.name) === canonicalOrganization(companyName));
+    const nextForm: Record<string, string> = {
+      ...addForm,
+      companyName,
+      organizationId: matchingOrg?.id || addForm.organizationId || '',
+    };
+    if (!isCustomDealName) {
+      nextForm.name = computeDealName(personName, companyName);
+    }
+    setAddForm(nextForm);
+  };
+
+  const openAddModalWithStage = (stageKey?: string) => {
+    setAddKind('lead');
+    setIsCustomDealName(false);
+    setAddError(null);
+    setAddForm({
+      stage: stageKey || 'QUALIFICATION',
+      probability: '10',
+      name: '',
+      companyName: '',
+      contactId: '',
+      amount: '',
+      closingDate: '',
+      description: '',
+    });
+    setShowAddModal(true);
+  };
+
   const handleAdd = async () => {
     setAddLoading(true);
     setAddError(null);
     try {
       const endpoint = addKind === 'contact' ? '/api/contacts' : addKind === 'organization' ? '/api/organizations' : '/api/deals';
       const selectedContact = contacts.find(contact => contact.id === addForm.contactId);
-      const payload = addKind === 'contact'
-        ? { workspaceId: 'ws_default', name: addForm.name, email: addForm.email, organisation: addForm.organisation, country: addForm.country }
-        : addKind === 'organization'
-          ? { workspaceId: 'ws_default', name: addForm.name, type: addForm.type, website: addForm.website,
-              country: addForm.country, owner: addForm.owner, phone: addForm.phone, notes: addForm.notes }
-          : { workspaceId: 'ws_default', name: addForm.name, contactId: addForm.contactId || null,
-              organizationId: addForm.organizationId || selectedContact?.organizationId || null,
-              stage: addForm.stage || 'QUALIFICATION', amount: addForm.amount, closingDate: addForm.closingDate,
-              probability: addForm.probability || '0', owner: addForm.owner, rep: addForm.rep, description: addForm.description };
+
+      let payload: any;
+      if (addKind === 'contact') {
+        payload = {
+          workspaceId: 'ws_default',
+          name: addForm.name,
+          email: addForm.email,
+          organisation: addForm.organisation,
+          country: addForm.country,
+        };
+      } else if (addKind === 'organization') {
+        payload = {
+          workspaceId: 'ws_default',
+          name: addForm.name,
+          type: addForm.type,
+          website: addForm.website,
+          country: addForm.country,
+          owner: addForm.owner,
+          phone: addForm.phone,
+          notes: addForm.notes,
+        };
+      } else {
+        // Lead / Deal
+        const matchingOrg = organizations.find(o =>
+          canonicalOrganization(o.name) === canonicalOrganization(addForm.companyName)
+        );
+        payload = {
+          workspaceId: 'ws_default',
+          name: addForm.name ? addForm.name.trim() : computeDealName(selectedContact?.name || '', addForm.companyName || ''),
+          contactId: addForm.contactId || null,
+          organizationId: addForm.organizationId || matchingOrg?.id || selectedContact?.organizationId || null,
+          stage: addForm.stage || 'QUALIFICATION',
+          amount: addForm.amount ? Number(addForm.amount) : null,
+          closingDate: addForm.closingDate || null,
+          probability: Number(addForm.probability || '10'),
+          description: addForm.description || null,
+          owner: addForm.owner || 'saubconsulting',
+        };
+      }
+
       const response = await fetch(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `Unable to add ${addKind}`);
@@ -226,6 +371,150 @@ export default function ContactsPage() {
       setAddError(error instanceof Error ? error.message : `Unable to add ${addKind}`);
     } finally {
       setAddLoading(false);
+    }
+  };
+
+  // Drag and drop handler
+  const handleDrop = async (e: React.DragEvent, targetStageKey: string) => {
+    e.preventDefault();
+    setDragOverStage(null);
+    setDraggingId(null);
+    setDraggingType(null);
+
+    try {
+      const raw = e.dataTransfer.getData('text/plain');
+      if (!raw) return;
+      const { type, id } = JSON.parse(raw);
+
+      if (type === 'deal') {
+        const deal = deals.find(d => d.id === id);
+        if (!deal) return;
+        const currentStage = getDealStage(deal);
+        if (currentStage === targetStageKey) return;
+
+        // Optimistic UI update
+        const prevDeals = [...deals];
+        setDeals(deals.map(d => d.id === id ? { ...d, stage: targetStageKey } : d));
+
+        try {
+          const res = await fetch(`/api/deals/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId: 'ws_default', stage: targetStageKey }),
+          });
+          if (!res.ok) {
+            const err = await res.json();
+            throw new Error(err.error || 'Failed to update deal stage');
+          }
+          const data = await res.json();
+          if (data.deal) {
+            setDeals(current => current.map(d => d.id === id ? { ...d, ...data.deal } : d));
+          }
+        } catch (err: any) {
+          console.error('Failed to move deal:', err);
+          setDeals(prevDeals); // Revert
+          alert(`Error moving deal: ${err.message}`);
+        }
+      } else if (type === 'contact') {
+        const contact = contacts.find(c => c.id === id);
+        if (!contact) return;
+        const currentStage = getContactStage(contact);
+        if (currentStage === targetStageKey) return;
+
+        // Optimistic UI update
+        const prevContacts = [...contacts];
+        setContacts(contacts.map(c => c.id === id ? { ...c, stage: targetStageKey } : c));
+
+        try {
+          const res = await fetch(`/api/contacts/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId: 'ws_default', stage: targetStageKey }),
+          });
+          if (!res.ok) {
+            const err = await res.json();
+            throw new Error(err.error || 'Failed to update contact stage');
+          }
+        } catch (err: any) {
+          console.error('Failed to move contact:', err);
+          setContacts(prevContacts); // Revert
+          alert(`Error moving contact: ${err.message}`);
+        }
+      }
+    } catch (err) {
+      console.error('Drag and drop error:', err);
+    }
+  };
+
+  // Open deal detail drawer
+  const openDealDrawer = (deal: any) => {
+    setSelectedDeal(deal);
+    setDealError(null);
+    setDealEditForm({
+      name: deal.name || '',
+      companyName: deal.organizationName || deal.companyName || '',
+      contactId: deal.contactId || '',
+      stage: getDealStage(deal),
+      amount: deal.amount ? String(deal.amount) : '',
+      closingDate: deal.closingDate ? new Date(deal.closingDate).toISOString().slice(0, 10) : '',
+      description: deal.description || '',
+    });
+  };
+
+  const handleSaveDealEdit = async () => {
+    if (!selectedDeal) return;
+    setDealSaving(true);
+    setDealError(null);
+    try {
+      const matchingOrg = organizations.find(o =>
+        canonicalOrganization(o.name) === canonicalOrganization(dealEditForm.companyName)
+      );
+      const res = await fetch(`/api/deals/${selectedDeal.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: 'ws_default',
+          name: dealEditForm.name.trim(),
+          stage: dealEditForm.stage || 'QUALIFICATION',
+          contactId: dealEditForm.contactId || null,
+          organizationId: matchingOrg?.id || selectedDeal.organizationId || null,
+          amount: dealEditForm.amount ? Number(dealEditForm.amount) : null,
+          closingDate: dealEditForm.closingDate || null,
+          description: dealEditForm.description || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update deal');
+      if (data.deal) {
+        setDeals(current => current.map(d => d.id === selectedDeal.id ? { ...d, ...data.deal } : d));
+        setSelectedDeal(data.deal);
+      }
+      setSelectedDeal(null);
+      await fetchContacts();
+    } catch (e: any) {
+      setDealError(e.message);
+    } finally {
+      setDealSaving(false);
+    }
+  };
+
+  const handleDeleteDeal = async (dealId: string) => {
+    if (!confirm('Are you sure you want to delete this deal?')) return;
+    setDealSaving(true);
+    try {
+      const res = await fetch(`/api/deals/${dealId}?workspaceId=ws_default`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || 'Failed to delete deal');
+      }
+      setDeals(current => current.filter(d => d.id !== dealId));
+      setSelectedDeal(null);
+    } catch (e: any) {
+      alert(`Error deleting deal: ${e.message}`);
+    } finally {
+      setDealSaving(false);
     }
   };
 
@@ -265,6 +554,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
     const matchesType = typeFilters.length === 0 || typeFilters.includes(contact.organizationType || 'Other');
     return matchesSearch && matchesStatus && matchesCountry && matchesOrganization && matchesType;
   });
+
   const CONTACTS_PER_PAGE = 100;
   const contactPageCount = Math.max(1, Math.ceil(visibleContacts.length / CONTACTS_PER_PAGE));
   const pagedContacts = visibleContacts.slice(
@@ -284,6 +574,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
     .map(contact => contact.country)
     .filter(Boolean) as string[])).sort((a, b) => a.localeCompare(b))]
     .map(value => ({ value, label: value === '__unknown__' ? 'Unknown country' : countryName(value) }));
+
   const organizationLabels = contacts.reduce<Map<string, string>>((map, contact) => {
     if (contact.organisation) {
       const key = canonicalOrganization(contact.organisation);
@@ -291,8 +582,10 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
     }
     return map;
   }, new Map());
+
   const organizationOptions = [{ value: '__unknown__', label: 'No organization' }, ...Array.from(organizationLabels)
     .map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))];
+
   const typeOptions = Array.from(new Set(contacts
     .map(contact => contact.organizationType || 'Other')
     .filter(Boolean) as string[])).sort((a, b) => a.localeCompare(b)).map(value => ({ value, label: value }));
@@ -301,7 +594,6 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
     const name = contact.organisation
       ? (organizationLabels.get(canonicalOrganization(contact.organisation)) || cleanOrganizationName(contact.organisation))
       : 'No organization';
-    const country = contact.country || 'Unknown';
     const groupKey = canonicalOrganization(name) || '__unknown__';
     const current = grouped.get(groupKey) || {
       id: contact.organizationId || null,
@@ -324,26 +616,16 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
     grouped.set(groupKey, current);
     return grouped;
   }, new Map<string, OrganizationSummary>());
+
   const organizations = Array.from(organizationMap.values())
     .sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name));
-
-  const pipelineStages = [
-    { key: 'NEW', label: 'New' },
-    { key: 'OUTREACH', label: 'Outreach' },
-    { key: 'ENGAGED', label: 'Engaged' },
-    { key: 'DEMO_DONE', label: 'Demo Done' },
-    { key: 'PROPOSAL', label: 'Proposal' },
-    { key: 'NEGOTIATING', label: 'Negotiating' },
-    { key: 'COMPLETED', label: 'Completed' },
-    { key: 'STALLED,OPTED_OUT', label: 'Stalled / Opted Out' },
-  ];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col">
       <AppHeader actions={
         <div className="flex items-center gap-2">
           <button
-            onClick={() => { setShowAddModal(true); setAddError(null); }}
+            onClick={() => openAddModalWithStage('QUALIFICATION')}
             className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 hover:text-slate-900"
           >
             <Plus className="h-4 w-4" /> Add
@@ -361,7 +643,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
         </div>
       } />
 
-      <main className="w-full px-5 py-4 space-y-3">
+      <main className="w-full px-5 py-4 space-y-3 flex-1 flex flex-col">
         <div className="flex items-end justify-between border-b border-slate-200">
           <div className="flex items-end gap-1">
             {([
@@ -383,8 +665,15 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               </button>
             ))}
           </div>
-          <div className="pb-2 text-[11px] font-bold uppercase tracking-wider text-neutral-600">
-            {contacts.length} records
+          <div className="pb-2 text-xs font-semibold text-slate-500">
+            {activeTab === 'pipeline' && (
+              <span>
+                {deals.length} {deals.length === 1 ? 'deal' : 'deals'}
+                {deals.length > 0 && ` · ₹${deals.reduce((sum, d) => sum + (Number(d.amount) || 0), 0).toLocaleString('en-IN')}`}
+              </span>
+            )}
+            {activeTab === 'contacts' && `${visibleContacts.length} contacts`}
+            {activeTab === 'organizations' && `${organizations.length} organizations`}
           </div>
         </div>
 
@@ -406,143 +695,106 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
           resultCount={visibleContacts.length}
         />
 
-        {activeTab === 'contacts' && (
-        <div className="border border-black bg-white">
-          <div className="flex items-center justify-between border-b border-black bg-neutral-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider">
-            <span>
-              {loading ? 'Loading contacts…' : loadError ? 'Contacts unavailable' : `${visibleContacts.length} contacts`}
-            </span>
-            {!loading && !loadError && visibleContacts.length > CONTACTS_PER_PAGE && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={contactPage === 1}
-                  onClick={() => setContactPage(page => Math.max(1, page - 1))}
-                  className="border border-black bg-white px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  Previous
-                </button>
-                <span>Page {contactPage} of {contactPageCount}</span>
-                <button
-                  type="button"
-                  disabled={contactPage === contactPageCount}
-                  onClick={() => setContactPage(page => Math.min(contactPageCount, page + 1))}
-                  className="border border-black bg-white px-2 py-1 disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  Next
-                </button>
-              </div>
-            )}
+        {loading && (
+          <div className="py-12 text-center text-xs font-bold text-slate-500">
+            Loading CRM data...
           </div>
-          <div className="max-h-[calc(100vh-220px)] overflow-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-black bg-neutral-100 text-[10px] font-black uppercase tracking-wider text-black">
-              <tr>
-                <th className="border-r border-black px-3 py-2">Name</th>
-                <th className="border-r border-black px-3 py-2">Email</th>
-                <th className="border-r border-black px-3 py-2">Organization</th>
-                <th className="border-r border-black px-3 py-2">Country</th>
-                <th className="border-r border-black px-3 py-2">Pipeline stage</th>
-                <th className="border-r border-black px-3 py-2">Status</th>
-                <th className="px-3 py-2 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
+        )}
+
+        {loadError && (
+          <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-xs font-bold text-red-700">
+            {loadError}
+          </div>
+        )}
+
+        {/* Contacts Tab */}
+        {!loading && activeTab === 'contacts' && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
                 <tr>
-                  <td colSpan={7} className="py-12 text-center font-bold text-neutral-500">
-                    Loading contacts…
-                  </td>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Email</th>
+                  <th className="px-4 py-3">Organization</th>
+                  <th className="px-4 py-3">Country</th>
+                  <th className="px-4 py-3">Stage</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
-              ) : loadError ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center font-bold text-red-700">
-                    {loadError}. Refresh the page to try again.
-                  </td>
-                </tr>
-              ) : visibleContacts.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center font-bold text-neutral-500">
-                    No contacts match this view.
-                  </td>
-                </tr>
-              ) : (
-                pagedContacts.map((contact) => (
-                  <tr
-                    key={contact.id}
-                    className="cursor-pointer border-b border-black/20 font-medium hover:bg-neutral-100"
-                    onClick={() => loadProfile(contact.id)}
-                  >
-                    <td className="border-r border-black/20 px-3 py-2 font-bold">{contact.name}</td>
-                    <td className="border-r border-black/20 px-3 py-2 font-mono text-[11px]">{contact.emailNormalized}</td>
-                    <td className="border-r border-black/20 px-3 py-2">{contact.organisation || '—'}</td>
-                    <td className="border-r border-black/20 px-3 py-2">{countryName(contact.country)}</td>
-                    <td className="border-r border-black/20 px-3 py-2 font-bold">{contact.stage || 'NEW'}</td>
-                    <td className="border-r border-black/20 px-3 py-2">
-                      <span className={`inline-flex items-center gap-1 border border-black px-1.5 py-0.5 text-[10px] font-bold ${contact.isSuppressed ? 'bg-neutral-200' : 'bg-white'}`}>
-                        {contact.isSuppressed ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
-                        {contact.isSuppressed ? 'Suppressed' : 'Eligible'}
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium">
+                {pagedContacts.map(contact => (
+                  <tr key={contact.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-4 py-3 font-bold text-slate-900">
+                      <button
+                        onClick={() => loadProfile(contact.id)}
+                        className="text-left hover:text-indigo-600 hover:underline"
+                      >
+                        {contact.name}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-600">{contact.emailNormalized}</td>
+                    <td className="px-4 py-3 text-slate-700">{contact.organisation || '—'}</td>
+                    <td className="px-4 py-3 text-slate-700">{countryName(contact.country)}</td>
+                    <td className="px-4 py-3">
+                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                        {contact.stage || 'NEW'}
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-4 py-3 text-right">
                       <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleSuppression(contact.id, contact.isSuppressed);
-                        }}
-                        className="border border-black bg-white px-2 py-1 text-[10px] font-bold hover:bg-black hover:text-white"
+                        onClick={() => handleToggleSuppression(contact.id, contact.isSuppressed)}
+                        className={`text-[11px] font-bold ${
+                          contact.isSuppressed ? 'text-emerald-700 hover:underline' : 'text-slate-400 hover:text-rose-600'
+                        }`}
                       >
                         {contact.isSuppressed ? 'Unsuppress' : 'Suppress'}
                       </button>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ))}
+                {pagedContacts.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                      No contacts found matching the filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
-        </div>
         )}
 
-        {activeTab === 'organizations' && (
-          <div className="max-h-[calc(100vh-180px)] overflow-auto border border-black bg-white">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 border-b border-black bg-neutral-100 text-[10px] font-black uppercase tracking-wider">
+        {/* Organizations Tab */}
+        {!loading && activeTab === 'organizations' && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
                 <tr>
-                  <th className="border-r border-black px-3 py-2">Organization</th>
-                  <th className="border-r border-black px-3 py-2">Type</th>
-                  <th className="border-r border-black px-3 py-2">Contacts</th>
-                  <th className="border-r border-black px-3 py-2">Eligible</th>
-                  <th className="border-r border-black px-3 py-2">Countries</th>
-                  <th className="border-r border-black px-3 py-2">Website</th>
-                  <th className="border-r border-black px-3 py-2">Owner</th>
-                  <th className="border-r border-black px-3 py-2">Phone</th>
-                  <th className="px-3 py-2">Pipeline coverage</th>
+                  <th className="px-4 py-3">Organization</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Contacts</th>
+                  <th className="px-4 py-3">Active</th>
+                  <th className="px-4 py-3">Countries</th>
+                  <th className="px-4 py-3">Website</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100 font-medium">
                 {organizations.map(org => (
-                  <tr key={`${org.name}-${Array.from(org.countries).join('-') || 'unknown'}`} className="border-b border-black/20 hover:bg-neutral-100">
-                    <td className="border-r border-black/20 px-3 py-2 font-bold">{org.name}</td>
-                    <td className="border-r border-black/20 px-3 py-2 font-bold">{org.type}</td>
-                    <td className="border-r border-black/20 px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => selectTab('contacts', org.name === 'No organization'
-                          ? '__unknown__'
-                          : canonicalOrganization(org.name))}
-                        className="font-black underline underline-offset-2 hover:bg-black hover:text-white"
-                        title={`View contacts at ${org.name}`}
-                      >
-                        {org.contacts}
-                      </button>
+                  <tr key={org.name} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-4 py-3 font-bold text-slate-900">{org.name}</td>
+                    <td className="px-4 py-3 text-slate-600">{org.type}</td>
+                    <td className="px-4 py-3 font-bold">{org.contacts}</td>
+                    <td className="px-4 py-3 text-emerald-700 font-bold">{org.active}</td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {Array.from(org.countries).map(countryName).join(', ') || '—'}
                     </td>
-                    <td className="border-r border-black/20 px-3 py-2">{org.active}</td>
-                    <td className="border-r border-black/20 px-3 py-2">{Array.from(org.countries).map(countryName).join(', ') || '—'}</td>
-                    <td className="border-r border-black/20 px-3 py-2">{org.website || '—'}</td>
-                    <td className="border-r border-black/20 px-3 py-2">{org.owner || '—'}</td>
-                    <td className="border-r border-black/20 px-3 py-2">{org.phone || '—'}</td>
-                    <td className="px-3 py-2 font-mono text-[10px]">{Array.from(org.stages).join(' · ')}</td>
+                    <td className="px-4 py-3 text-indigo-600">
+                      {org.website ? (
+                        <a href={org.website.startsWith('http') ? org.website : `https://${org.website}`} target="_blank" rel="noreferrer" className="hover:underline">
+                          {org.website}
+                        </a>
+                      ) : '—'}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -550,115 +802,573 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
           </div>
         )}
 
-        {activeTab === 'pipeline' && (
-          <div className="grid min-w-[1500px] grid-cols-8 gap-2 overflow-x-auto pb-3">
-            {pipelineStages.map(stage => {
-              const keys = stage.key.split(',');
-              const records = visibleContacts.filter(contact => keys.includes(contact.stage || 'NEW'));
-              const dealStageMap: Record<string, string[]> = {
-                NEW: ['QUALIFICATION'], ENGAGED: ['NEEDS_ANALYSIS'], DEMO_DONE: ['DEMO_DONE'],
-                PROPOSAL: ['PROPOSAL_PRICE_QUOTE'], NEGOTIATING: ['NEGOTIATION_REVIEW'],
-                COMPLETED: ['CLOSED_WON'], 'STALLED,OPTED_OUT': ['CLOSED_LOST'],
-              };
-              const stageDeals = deals.filter(deal => (dealStageMap[stage.key] || []).includes(deal.stage));
-              return (
-                <section key={stage.key} className="min-h-[calc(100vh-190px)] border border-black bg-neutral-50">
-                  <header className="border-b border-black bg-white px-3 py-2">
-                    <div className="text-xs font-black">{stage.label}</div>
-                    <div className="mt-0.5 text-[10px] font-bold text-neutral-500">{records.length + stageDeals.length} leads</div>
-                  </header>
-                  <div className="space-y-2 p-2">
-                    {records.slice(0, 100).map(contact => (
+        {/* Pipeline Tab with Drag and Drop */}
+        {!loading && activeTab === 'pipeline' && (
+          <div className="flex-1 pb-4">
+            <div className="grid min-w-[1500px] grid-cols-8 gap-3 overflow-x-auto">
+              {pipelineStages.map(stage => {
+                // Ensure a deal exists in one of the stages and not all
+                const stageDeals = deals.filter(deal => getDealStage(deal) === stage.key);
+                const stageContacts = visibleContacts.filter(contact => getContactStage(contact) === stage.key);
+                const stageTotalAmount = stageDeals.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+                const isOver = dragOverStage === stage.key;
+
+                return (
+                  <section
+                    key={stage.key}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverStage !== stage.key) setDragOverStage(stage.key);
+                    }}
+                    onDragLeave={(e) => {
+                      if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+                      setDragOverStage(null);
+                    }}
+                    onDrop={(e) => handleDrop(e, stage.key)}
+                    className={`flex flex-col rounded-xl border bg-slate-100/70 p-2.5 transition-all min-h-[calc(100vh-220px)] ${
+                      isOver
+                        ? 'border-indigo-500 bg-indigo-50/80 ring-2 ring-indigo-400 shadow-md'
+                        : 'border-slate-200 shadow-sm'
+                    }`}
+                  >
+                    {/* Stage Header */}
+                    <header className="flex items-start justify-between pb-2 mb-2 border-b border-slate-200">
+                      <div>
+                        <div className="text-xs font-black text-slate-800">{stage.label}</div>
+                        <div className="mt-0.5 text-[10px] font-bold text-slate-500 flex items-center gap-1.5">
+                          <span>{stageDeals.length} {stageDeals.length === 1 ? 'deal' : 'deals'}</span>
+                          {stageTotalAmount > 0 && (
+                            <span className="text-emerald-700 font-extrabold">
+                              · ₹{stageTotalAmount.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                          {stageContacts.length > 0 && (
+                            <span className="text-slate-400 font-medium">
+                              ({stageContacts.length} contacts)
+                            </span>
+                          )}
+                        </div>
+                      </div>
                       <button
-                        key={contact.id}
-                        onClick={() => loadProfile(contact.id)}
-                        className="block w-full border border-black bg-white p-2 text-left hover:bg-neutral-100"
+                        onClick={() => openAddModalWithStage(stage.key)}
+                        title={`Add deal to ${stage.label}`}
+                        className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-slate-800 hover:shadow-sm transition"
                       >
-                        <div className="truncate text-xs font-black">{contact.organisation || contact.name}</div>
-                        <div className="mt-1 truncate text-[11px] font-medium">{contact.name}</div>
-                        <div className="mt-1 truncate font-mono text-[9px] text-neutral-600">{contact.emailNormalized}</div>
+                        <Plus className="h-3.5 w-3.5" />
                       </button>
-                    ))}
-                    {stageDeals.map(deal => {
-                      const contact = contacts.find(item => item.id === deal.contactId);
-                      return <div key={deal.id} className="border-2 border-black bg-[#fffbea] p-2">
-                        <div className="truncate text-xs font-black">{deal.name}</div>
-                        <div className="mt-1 truncate text-[10px] font-semibold">{contact?.name || deal.owner}</div>
-                        <div className="mt-1 text-[9px] font-bold text-neutral-600">{deal.amount ? `Amount: ${deal.amount}` : 'Lead'} · {deal.probability || 0}%</div>
-                      </div>;
-                    })}
-                    {records.length === 0 && stageDeals.length === 0 && <div className="py-10 text-center text-[10px] font-bold text-neutral-400">Empty stage</div>}
-                  </div>
-                </section>
-              );
-            })}
+                    </header>
+
+                    {/* Cards Container */}
+                    <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
+                      {/* Deals List */}
+                      {stageDeals.map(deal => {
+                        const contact = contacts.find(c => c.id === deal.contactId);
+                        const companyName = deal.organizationName || deal.companyName || contact?.organisation || '';
+                        const contactName = deal.contactName || contact?.name || '';
+                        const isDragging = draggingId === deal.id;
+
+                        return (
+                          <div
+                            key={deal.id}
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'deal', id: deal.id }));
+                              e.dataTransfer.effectAllowed = 'move';
+                              setDraggingId(deal.id);
+                              setDraggingType('deal');
+                            }}
+                            onDragEnd={() => {
+                              setDraggingId(null);
+                              setDraggingType(null);
+                              setDragOverStage(null);
+                            }}
+                            onClick={() => openDealDrawer(deal)}
+                            className={`group relative cursor-grab active:cursor-grabbing rounded-lg border border-slate-300 bg-white p-2.5 shadow-sm hover:shadow-md hover:border-indigo-400 transition-all ${
+                              isDragging ? 'opacity-30 scale-95 border-dashed border-indigo-500 ring-2 ring-indigo-300' : ''
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-1.5">
+                              <div className="font-black text-xs text-slate-900 group-hover:text-indigo-600 transition-colors line-clamp-2">
+                                {deal.name}
+                              </div>
+                              {deal.amount ? (
+                                <span className="shrink-0 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
+                                  ₹{Number(deal.amount).toLocaleString('en-IN')}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {(companyName || contactName) && (
+                              <div className="mt-2 space-y-0.5 border-t border-slate-100 pt-1.5 text-[11px]">
+                                {companyName && (
+                                  <div className="flex items-center gap-1.5 font-semibold text-slate-700 truncate">
+                                    <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
+                                    <span className="truncate">{companyName}</span>
+                                  </div>
+                                )}
+                                {contactName && (
+                                  <div className="flex items-center gap-1.5 text-slate-600 truncate">
+                                    <Users className="w-3 h-3 text-slate-400 shrink-0" />
+                                    <span className="truncate">{contactName}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {deal.closingDate && (
+                              <div className="mt-2 flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                                <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span>{new Date(deal.closingDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                              </div>
+                            )}
+
+                            {deal.description && (
+                              <div className="mt-1.5 line-clamp-2 text-[10px] text-slate-500 italic bg-slate-50 p-1.5 rounded border border-slate-100">
+                                {deal.description}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {/* Contacts List in this stage */}
+                      {stageContacts.length > 0 && (
+                        <div className="pt-2">
+                          {stageDeals.length > 0 && (
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 px-0.5">
+                              Contacts ({stageContacts.length})
+                            </div>
+                          )}
+                          <div className="space-y-1.5">
+                            {stageContacts.slice(0, 50).map(contact => {
+                              const isDragging = draggingId === contact.id;
+                              return (
+                                <div
+                                  key={contact.id}
+                                  draggable
+                                  onDragStart={(e) => {
+                                    e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'contact', id: contact.id }));
+                                    e.dataTransfer.effectAllowed = 'move';
+                                    setDraggingId(contact.id);
+                                    setDraggingType('contact');
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggingId(null);
+                                    setDraggingType(null);
+                                    setDragOverStage(null);
+                                  }}
+                                  onClick={() => loadProfile(contact.id)}
+                                  className={`cursor-grab active:cursor-grabbing rounded-lg border border-slate-200 bg-white/90 p-2 text-left hover:border-slate-300 hover:bg-white shadow-xs transition ${
+                                    isDragging ? 'opacity-30 border-dashed border-indigo-400' : ''
+                                  }`}
+                                >
+                                  <div className="truncate text-xs font-bold text-slate-900">
+                                    {contact.name}
+                                  </div>
+                                  {contact.organisation && (
+                                    <div className="truncate text-[10px] font-medium text-slate-500">
+                                      {contact.organisation}
+                                    </div>
+                                  )}
+                                  <div className="truncate font-mono text-[9px] text-slate-400">
+                                    {contact.emailNormalized}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Empty Stage State */}
+                      {stageDeals.length === 0 && stageContacts.length === 0 && (
+                        <div className="rounded-lg border-2 border-dashed border-slate-200 py-12 text-center text-[11px] font-bold text-slate-400">
+                          Drop deal or lead here
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
           </div>
         )}
       </main>
 
+      {/* Add Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto border-2 border-black bg-white p-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-black pb-3">
-              <h3 className="text-base font-black">Add to CRM</h3>
-              <button onClick={() => setShowAddModal(false)}><X className="h-5 w-5" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-300 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-black text-slate-900">Add to CRM</h3>
+              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-800">
+                <X className="h-5 w-5" />
+              </button>
             </div>
+
             <div className="my-4 grid grid-cols-3 gap-2">
-              {(['contact', 'organization', 'lead'] as const).map(kind => (
-                <button key={kind} onClick={() => { setAddKind(kind); setAddError(null); setAddForm({ stage: 'QUALIFICATION', probability: '10' }); }}
-                  className={`border border-black px-3 py-2 text-xs font-black capitalize ${addKind === kind ? 'bg-black text-white' : 'bg-white'}`}>
-                  {kind}
+              {(['lead', 'contact', 'organization'] as const).map(kind => (
+                <button
+                  key={kind}
+                  onClick={() => {
+                    setAddKind(kind);
+                    setAddError(null);
+                    setIsCustomDealName(false);
+                    setAddForm({ stage: 'QUALIFICATION', probability: '10' });
+                  }}
+                  className={`rounded-lg border px-3 py-2 text-xs font-bold capitalize transition ${
+                    addKind === kind
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-xs'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {kind === 'lead' ? 'Deal / Lead' : kind}
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <AddField label={addKind === 'lead' ? 'Lead / Deal name *' : `${addKind === 'organization' ? 'Organization' : 'Contact'} name *`}
-                value={addForm.name} onChange={value => setAddForm(form => ({ ...form, name: value }))} />
-              {addKind === 'contact' && <>
+
+            {/* Deal Form with user-specified fields */}
+            {addKind === 'lead' && (
+              <div className="space-y-3.5">
+                {/* 1. Deal Name */}
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">Deal Name *</label>
+                    {isCustomDealName && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCustomDealName(false);
+                          const contact = contacts.find(c => c.id === addForm.contactId);
+                          const p = contact ? contact.name : '';
+                          const c = addForm.companyName || contact?.organisation || '';
+                          setAddForm(f => ({ ...f, name: computeDealName(p, c) }));
+                        }}
+                        className="text-[10px] font-bold text-indigo-600 hover:underline flex items-center gap-1"
+                      >
+                        <Sparkles className="w-3 h-3" /> Auto-generate (Person + Org)
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="e.g. John Doe + HealthCorp or Project Alpha"
+                    value={addForm.name || ''}
+                    onChange={(e) => {
+                      setIsCustomDealName(true);
+                      setAddForm(f => ({ ...f, name: e.target.value }));
+                    }}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                  />
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    Defaults to Person Name + Org, or customize with any name.
+                  </p>
+                </div>
+
+                {/* 2. Company Name */}
+                <div>
+                  <label className="text-xs font-bold text-slate-700">Company Name</label>
+                  <input
+                    type="text"
+                    list="company-list"
+                    placeholder="Search or enter company name"
+                    value={addForm.companyName || ''}
+                    onChange={(e) => handleCompanyChangeForDeal(e.target.value)}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                  />
+                  <datalist id="company-list">
+                    {organizations.map(org => (
+                      <option key={org.name} value={org.name} />
+                    ))}
+                  </datalist>
+                </div>
+
+                {/* 3. Contact Name */}
+                <div>
+                  <label className="text-xs font-bold text-slate-700">Contact Name</label>
+                  <select
+                    value={addForm.contactId || ''}
+                    onChange={(e) => handleContactChangeForDeal(e.target.value)}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                  >
+                    <option value="">Select a contact...</option>
+                    {contacts.map(contact => (
+                      <option key={contact.id} value={contact.id}>
+                        {contact.name} {contact.organisation ? `— ${contact.organisation}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 4. Stage */}
+                <div>
+                  <label className="text-xs font-bold text-slate-700">Stage</label>
+                  <select
+                    value={addForm.stage || 'QUALIFICATION'}
+                    onChange={(e) => setAddForm(f => ({ ...f, stage: e.target.value }))}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                  >
+                    <option value="">Choose a stage</option>
+                    <option value="QUALIFICATION">Qualification</option>
+                    <option value="OUTREACH">Outreach</option>
+                    <option value="NEEDS_ANALYSIS">Needs Analysis</option>
+                    <option value="DEMO_DONE">Demo Done</option>
+                    <option value="PROPOSAL_PRICE_QUOTE">Proposal / Price Quote</option>
+                    <option value="NEGOTIATION_REVIEW">Negotiation / Review</option>
+                    <option value="CLOSED_WON">Closed Won</option>
+                    <option value="CLOSED_LOST">Closed Lost</option>
+                  </select>
+                </div>
+
+                {/* 5. Amount & Closing Date */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700">Amount</label>
+                    <div className="relative mt-1 flex items-center">
+                      <span className="absolute left-3 font-bold text-slate-500 text-xs">₹</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="0"
+                        value={addForm.amount || ''}
+                        onChange={(e) => setAddForm(f => ({ ...f, amount: e.target.value }))}
+                        className="w-full pl-7 pr-3 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-700">Closing Date</label>
+                    <input
+                      type="date"
+                      value={addForm.closingDate || ''}
+                      onChange={(e) => setAddForm(f => ({ ...f, closingDate: e.target.value }))}
+                      className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* 6. Description */}
+                <div>
+                  <label className="text-xs font-bold text-slate-700">Description</label>
+                  <textarea
+                    rows={3}
+                    placeholder="Enter notes, requirements, or deal background..."
+                    value={addForm.description || ''}
+                    onChange={(e) => setAddForm(f => ({ ...f, description: e.target.value }))}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Contact Form */}
+            {addKind === 'contact' && (
+              <div className="grid grid-cols-2 gap-3">
+                <AddField label="Contact name *" value={addForm.name} onChange={value => setAddForm(form => ({ ...form, name: value }))} />
                 <AddField label="Email *" type="email" value={addForm.email} onChange={value => setAddForm(form => ({ ...form, email: value }))} />
                 <AddField label="Organization" value={addForm.organisation} onChange={value => setAddForm(form => ({ ...form, organisation: value }))} />
                 <AddField label="Country" value={addForm.country} onChange={value => setAddForm(form => ({ ...form, country: value }))} />
-              </>}
-              {addKind === 'organization' && <>
+              </div>
+            )}
+
+            {/* Organization Form */}
+            {addKind === 'organization' && (
+              <div className="grid grid-cols-2 gap-3">
+                <AddField label="Organization name *" value={addForm.name} onChange={value => setAddForm(form => ({ ...form, name: value }))} />
                 <AddField label="Type" value={addForm.type} onChange={value => setAddForm(form => ({ ...form, type: value }))} />
                 <AddField label="Website" value={addForm.website} onChange={value => setAddForm(form => ({ ...form, website: value }))} />
                 <AddField label="Country" value={addForm.country} onChange={value => setAddForm(form => ({ ...form, country: value }))} />
                 <AddField label="Owner" value={addForm.owner} onChange={value => setAddForm(form => ({ ...form, owner: value }))} />
                 <AddField label="Phone" value={addForm.phone} onChange={value => setAddForm(form => ({ ...form, phone: value }))} />
-                <AddField label="Notes" value={addForm.notes} onChange={value => setAddForm(form => ({ ...form, notes: value }))} />
-              </>}
-              {addKind === 'lead' && <>
-                <label className="space-y-1 text-xs font-bold">Contact
-                  <select value={addForm.contactId || ''} onChange={event => setAddForm(form => ({ ...form, contactId: event.target.value }))}
-                    className="w-full border border-black bg-white px-2 py-2 font-medium">
-                    <option value="">No contact</option>
-                    {contacts.map(contact => <option key={contact.id} value={contact.id}>{contact.name} — {contact.organisation || 'Independent'}</option>)}
-                  </select>
-                </label>
-                <label className="space-y-1 text-xs font-bold">Stage
-                  <select value={addForm.stage || 'QUALIFICATION'} onChange={event => setAddForm(form => ({ ...form, stage: event.target.value }))}
-                    className="w-full border border-black bg-white px-2 py-2 font-medium">
-                    <option value="QUALIFICATION">Qualification</option><option value="NEEDS_ANALYSIS">Needs Analysis</option>
-                    <option value="DEMO_DONE">Demo Done</option>
-                    <option value="PROPOSAL_PRICE_QUOTE">Proposal / Price Quote</option><option value="NEGOTIATION_REVIEW">Negotiation / Review</option>
-                    <option value="CLOSED_WON">Closed Won</option><option value="CLOSED_LOST">Closed Lost</option>
-                  </select>
-                </label>
-                <AddField label="Amount" type="number" value={addForm.amount} onChange={value => setAddForm(form => ({ ...form, amount: value }))} />
-                <AddField label="Closing date" type="date" value={addForm.closingDate} onChange={value => setAddForm(form => ({ ...form, closingDate: value }))} />
-                <AddField label="Probability (%)" type="number" value={addForm.probability} onChange={value => setAddForm(form => ({ ...form, probability: value }))} />
-                <AddField label="Owner" value={addForm.owner} onChange={value => setAddForm(form => ({ ...form, owner: value }))} />
-                <AddField label="Sales rep" value={addForm.rep} onChange={value => setAddForm(form => ({ ...form, rep: value }))} />
-                <AddField label="Description" value={addForm.description} onChange={value => setAddForm(form => ({ ...form, description: value }))} />
-              </>}
-            </div>
-            {addError && <div className="mt-3 border border-red-700 bg-red-50 p-2 text-xs font-bold text-red-700">{addError}</div>}
-            <div className="mt-5 flex justify-end gap-2 border-t border-black pt-3">
-              <button onClick={() => setShowAddModal(false)} className="border border-black px-4 py-2 text-xs font-bold">Cancel</button>
-              <button onClick={handleAdd} disabled={addLoading || !addForm.name?.trim() || (addKind === 'contact' && !addForm.email?.trim())}
-                className="border border-black bg-black px-4 py-2 text-xs font-bold text-white disabled:opacity-40">
-                {addLoading ? 'Adding…' : `Add ${addKind}`}
+                <div className="col-span-2">
+                  <AddField label="Notes" value={addForm.notes} onChange={value => setAddForm(form => ({ ...form, notes: value }))} />
+                </div>
+              </div>
+            )}
+
+            {addError && (
+              <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-2.5 text-xs font-bold text-red-700">
+                {addError}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-3">
+              <button
+                onClick={() => setShowAddModal(false)}
+                className="rounded-md border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+              >
+                Cancel
               </button>
+              <button
+                onClick={handleAdd}
+                disabled={addLoading || (addKind === 'contact' && (!addForm.name?.trim() || !addForm.email?.trim()))}
+                className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition disabled:opacity-40"
+              >
+                {addLoading ? 'Saving…' : `Add ${addKind === 'lead' ? 'Deal' : addKind}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deal Detail / Edit Drawer */}
+      {selectedDeal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex justify-end">
+          <div className="w-full max-w-lg bg-white border-l border-slate-200 p-6 space-y-5 overflow-y-auto shadow-2xl flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <KanbanSquare className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-base font-black text-slate-900">Deal Details</h3>
+              </div>
+              <button
+                onClick={() => setSelectedDeal(null)}
+                className="text-slate-400 hover:text-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 flex-1 text-xs">
+              {/* Deal Name */}
+              <div>
+                <label className="font-bold text-slate-700">Deal Name *</label>
+                <input
+                  type="text"
+                  value={dealEditForm.name || ''}
+                  onChange={(e) => setDealEditForm(f => ({ ...f, name: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                />
+              </div>
+
+              {/* Company Name */}
+              <div>
+                <label className="font-bold text-slate-700">Company Name</label>
+                <input
+                  type="text"
+                  list="drawer-company-list"
+                  value={dealEditForm.companyName || ''}
+                  onChange={(e) => setDealEditForm(f => ({ ...f, companyName: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                />
+                <datalist id="drawer-company-list">
+                  {organizations.map(org => (
+                    <option key={org.name} value={org.name} />
+                  ))}
+                </datalist>
+              </div>
+
+              {/* Contact Name */}
+              <div>
+                <label className="font-bold text-slate-700">Contact Name</label>
+                <select
+                  value={dealEditForm.contactId || ''}
+                  onChange={(e) => setDealEditForm(f => ({ ...f, contactId: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                >
+                  <option value="">No Contact Selected</option>
+                  {contacts.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.organisation ? `— ${c.organisation}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Stage */}
+              <div>
+                <label className="font-bold text-slate-700">Stage</label>
+                <select
+                  value={dealEditForm.stage || 'QUALIFICATION'}
+                  onChange={(e) => setDealEditForm(f => ({ ...f, stage: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                >
+                  <option value="QUALIFICATION">Qualification</option>
+                  <option value="OUTREACH">Outreach</option>
+                  <option value="NEEDS_ANALYSIS">Needs Analysis</option>
+                  <option value="DEMO_DONE">Demo Done</option>
+                  <option value="PROPOSAL_PRICE_QUOTE">Proposal / Price Quote</option>
+                  <option value="NEGOTIATION_REVIEW">Negotiation / Review</option>
+                  <option value="CLOSED_WON">Closed Won</option>
+                  <option value="CLOSED_LOST">Closed Lost</option>
+                </select>
+              </div>
+
+              {/* Amount & Closing Date */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700">Amount</label>
+                  <div className="relative mt-1 flex items-center">
+                    <span className="absolute left-3 font-bold text-slate-500 text-xs">₹</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      placeholder="0"
+                      value={dealEditForm.amount || ''}
+                      onChange={(e) => setDealEditForm(f => ({ ...f, amount: e.target.value }))}
+                      className="w-full pl-7 pr-3 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700">Closing Date</label>
+                  <input
+                    type="date"
+                    value={dealEditForm.closingDate || ''}
+                    onChange={(e) => setDealEditForm(f => ({ ...f, closingDate: e.target.value }))}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <label className="font-bold text-slate-700">Description</label>
+                <textarea
+                  rows={4}
+                  value={dealEditForm.description || ''}
+                  onChange={(e) => setDealEditForm(f => ({ ...f, description: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                />
+              </div>
+
+              {dealError && (
+                <div className="rounded-lg border border-red-300 bg-red-50 p-2.5 text-xs font-bold text-red-700">
+                  {dealError}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={() => handleDeleteDeal(selectedDeal.id)}
+                disabled={dealSaving}
+                className="flex items-center gap-1.5 text-rose-600 hover:text-rose-800 text-xs font-bold transition disabled:opacity-40"
+              >
+                <Trash2 className="w-4 h-4" /> Delete Deal
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDeal(null)}
+                  className="rounded-md border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveDealEdit}
+                  disabled={dealSaving || !dealEditForm.name?.trim()}
+                  className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition disabled:opacity-40"
+                >
+                  {dealSaving ? 'Saving…' : 'Save Changes'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -666,8 +1376,8 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
       {/* CSV Import Modal */}
       {showImportModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white border-2 border-slate-300 rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-300 rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="w-6 h-6 text-indigo-600" />
@@ -712,12 +1422,11 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               value={csvInput}
               onChange={(e) => setCsvInput(e.target.value)}
               placeholder="Name,Email,Company,Country,Tags..."
-              className="w-full p-3 font-mono text-xs rounded-xl bg-slate-50 border-2 border-slate-300 text-slate-900 focus:outline-none focus:border-indigo-600"
+              className="w-full p-3 font-mono text-xs rounded-xl bg-slate-50 border border-slate-300 text-slate-900 focus:outline-none focus:border-indigo-600"
             />
 
-            {/* Import Results Box */}
             {importResult && (
-              <div className="p-4 rounded-xl border-2 border-slate-300 bg-slate-50 space-y-2 text-xs">
+              <div className="p-4 rounded-xl border border-slate-300 bg-slate-50 space-y-2 text-xs">
                 <div className="font-bold text-emerald-800 text-sm flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                   Import Complete (Batch: {importResult.batchId})
@@ -764,8 +1473,8 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
       {/* Contact & Relationship Detail Drawer */}
       {selectedContactId && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 flex justify-end">
-          <div className="w-full max-w-xl bg-white border-l-2 border-slate-300 p-8 space-y-6 overflow-y-auto shadow-2xl">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex justify-end">
+          <div className="w-full max-w-xl bg-white border-l border-slate-200 p-8 space-y-6 overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-indigo-600" />
@@ -787,7 +1496,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
             ) : (
               <div className="space-y-6 text-sm">
                 {/* Contact Card */}
-                <div className="p-5 rounded-2xl border-2 border-slate-200 bg-slate-50 space-y-3">
+                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="text-base font-black text-slate-900">{selectedProfile.contact.name}</div>
@@ -811,11 +1520,10 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                     </div>
                     <div>
                       <span className="text-slate-500 font-bold">Country:</span>{' '}
-                      {selectedProfile.contact.country || 'N/A'}
+                      {countryName(selectedProfile.contact.country) || 'N/A'}
                     </div>
                   </div>
 
-                  {/* Provenance */}
                   {selectedProfile.contact.sourceJson && (
                     <div className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-300 font-mono">
                       <span className="text-slate-900 font-bold">Provenance:</span>{' '}
@@ -831,7 +1539,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                 </div>
 
                 {/* Relationship State */}
-                <div className="p-5 rounded-2xl border-2 border-slate-200 bg-slate-50 space-y-3">
+                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-black text-slate-900">Relationship Context</span>
                     <span className="px-3 py-1 rounded-md text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-300">

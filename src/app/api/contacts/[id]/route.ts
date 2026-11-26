@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { and, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { ContactService } from '@/core/contacts/service';
+import { relationships, agents } from '@/db/schema';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   try {
@@ -33,6 +35,47 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         userId: body.userId || 'operator',
       });
       return NextResponse.json({ contact: updated });
+    }
+
+    if (body.stage !== undefined) {
+      const stage = String(body.stage).toUpperCase();
+      const [existingRel] = await db
+        .select()
+        .from(relationships)
+        .where(
+          and(
+            eq(relationships.contactId, params.id),
+            eq(relationships.workspaceId, workspaceId)
+          )
+        )
+        .limit(1);
+
+      if (existingRel) {
+        const [updatedRel] = await db
+          .update(relationships)
+          .set({ stage, updatedAt: new Date() })
+          .where(eq(relationships.id, existingRel.id))
+          .returning();
+        return NextResponse.json({ success: true, relationship: updatedRel });
+      } else {
+        const [agent] = await db
+          .select()
+          .from(agents)
+          .where(eq(agents.workspaceId, workspaceId))
+          .limit(1);
+
+        const [newRel] = await db
+          .insert(relationships)
+          .values({
+            id: crypto.randomUUID(),
+            workspaceId,
+            contactId: params.id,
+            agentId: agent ? agent.id : 'agent_default',
+            stage,
+          })
+          .returning();
+        return NextResponse.json({ success: true, relationship: newRel });
+      }
     }
 
     return NextResponse.json({ error: 'No valid patch parameters provided' }, { status: 400 });

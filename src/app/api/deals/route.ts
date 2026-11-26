@@ -1,32 +1,92 @@
 import { NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
-import { deals } from '@/db/schema';
+import { deals, contacts, organizations } from '@/db/schema';
 
-const stages = ['QUALIFICATION','NEEDS_ANALYSIS','DEMO_DONE','PROPOSAL_PRICE_QUOTE','NEGOTIATION_REVIEW','CLOSED_WON','CLOSED_LOST'];
+const validStages = [
+  'QUALIFICATION',
+  'OUTREACH',
+  'NEEDS_ANALYSIS',
+  'DEMO_DONE',
+  'PROPOSAL_PRICE_QUOTE',
+  'NEGOTIATION_REVIEW',
+  'CLOSED_WON',
+  'CLOSED_LOST',
+  'NEW',
+  'ENGAGED',
+  'PROPOSAL',
+  'NEGOTIATING',
+  'COMPLETED',
+  'STALLED',
+  'OPTED_OUT',
+];
 
 export async function GET(req: Request) {
   const workspaceId = new URL(req.url).searchParams.get('workspaceId') || 'ws_default';
   const db = await getDbAsync();
-  const records = await db.select().from(deals).where(eq(deals.workspaceId, workspaceId)).orderBy(desc(deals.updatedAt));
+  const records = await db
+    .select({
+      id: deals.id,
+      workspaceId: deals.workspaceId,
+      owner: deals.owner,
+      name: deals.name,
+      contactId: deals.contactId,
+      organizationId: deals.organizationId,
+      probability: deals.probability,
+      stage: deals.stage,
+      amount: deals.amount,
+      closingDate: deals.closingDate,
+      description: deals.description,
+      rep: deals.rep,
+      createdAt: deals.createdAt,
+      updatedAt: deals.updatedAt,
+      contactName: contacts.name,
+      organizationName: organizations.name,
+    })
+    .from(deals)
+    .leftJoin(contacts, eq(contacts.id, deals.contactId))
+    .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+    .where(eq(deals.workspaceId, workspaceId))
+    .orderBy(desc(deals.updatedAt));
+
   return NextResponse.json({ deals: records });
 }
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    if (!String(body.name || '').trim()) return NextResponse.json({ error: 'Deal name is required' }, { status: 400 });
-    if (!stages.includes(body.stage)) return NextResponse.json({ error: 'Invalid deal stage' }, { status: 400 });
+    if (!String(body.name || '').trim()) {
+      return NextResponse.json({ error: 'Deal name is required' }, { status: 400 });
+    }
+
+    const stage = String(body.stage || 'QUALIFICATION').toUpperCase();
+    if (!validStages.includes(stage)) {
+      return NextResponse.json({ error: 'Invalid deal stage' }, { status: 400 });
+    }
+
     const probability = Number(body.probability || 0);
-    if (probability < 0 || probability > 100) return NextResponse.json({ error: 'Probability must be 0–100' }, { status: 400 });
+    if (probability < 0 || probability > 100) {
+      return NextResponse.json({ error: 'Probability must be 0–100' }, { status: 400 });
+    }
+
     const db = await getDbAsync();
     const [deal] = await db.insert(deals).values({
-      id: crypto.randomUUID(), workspaceId: body.workspaceId || 'ws_default', owner: body.owner || 'saubconsulting',
-      name: body.name.trim(), contactId: body.contactId || null, organizationId: body.organizationId || null,
-      probability, stage: body.stage, amount: body.amount ? Number(body.amount) : null,
+      id: crypto.randomUUID(),
+      workspaceId: body.workspaceId || 'ws_default',
+      owner: body.owner || 'saubconsulting',
+      name: body.name.trim(),
+      contactId: body.contactId || null,
+      organizationId: body.organizationId || null,
+      probability,
+      stage,
+      amount: body.amount ? Number(body.amount) : null,
       closingDate: body.closingDate ? new Date(body.closingDate) : null,
-      description: body.description || null, rep: body.rep || null,
+      description: body.description || null,
+      rep: body.rep || null,
     }).returning();
+
     return NextResponse.json({ deal }, { status: 201 });
-  } catch (error: any) { return NextResponse.json({ error: error.message }, { status: 400 }); }
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
 }

@@ -48,8 +48,31 @@ export async function GET(req: Request) {
       .where(eq(contacts.workspaceId, workspaceId))
       .orderBy(desc(contacts.updatedAt));
 
-    const dealRecords = await db.select().from(deals)
-      .where(eq(deals.workspaceId, workspaceId)).orderBy(desc(deals.updatedAt));
+    const dealRecords = await db
+      .select({
+        id: deals.id,
+        workspaceId: deals.workspaceId,
+        owner: deals.owner,
+        name: deals.name,
+        contactId: deals.contactId,
+        organizationId: deals.organizationId,
+        probability: deals.probability,
+        stage: deals.stage,
+        amount: deals.amount,
+        closingDate: deals.closingDate,
+        description: deals.description,
+        rep: deals.rep,
+        createdAt: deals.createdAt,
+        updatedAt: deals.updatedAt,
+        contactName: contacts.name,
+        organizationName: organizations.name,
+      })
+      .from(deals)
+      .leftJoin(contacts, eq(contacts.id, deals.contactId))
+      .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+      .where(eq(deals.workspaceId, workspaceId))
+      .orderBy(desc(deals.updatedAt));
+
     return NextResponse.json({ records, deals: dealRecords, total: records.length });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
