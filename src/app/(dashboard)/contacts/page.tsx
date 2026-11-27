@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Users,
   Building2,
@@ -252,9 +252,160 @@ function SearchableContactSelect({
   );
 }
 
+function SearchableCompanySelect({
+  organizations,
+  value,
+  onChange,
+  placeholder = 'Search company or enter custom name...',
+}: {
+  organizations: { name: string; id?: string | null; contacts?: number }[];
+  value: string;
+  onChange: (value: string, orgId?: string) => void;
+  placeholder?: string;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const filteredOrgs = useMemo(() => {
+    const q = (isOpen ? query : '').trim().toLowerCase();
+    if (!q) return organizations.slice(0, 50);
+    return organizations.filter(o => o.name && o.name.toLowerCase().includes(q)).slice(0, 50);
+  }, [organizations, query, isOpen]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setQuery(val);
+    onChange(val);
+    setIsOpen(true);
+  };
+
+  const handleSelectOrg = (orgName: string, orgId?: string | null) => {
+    onChange(orgName, orgId || undefined);
+    setQuery(orgName);
+    setIsOpen(false);
+  };
+
+  const handleClear = () => {
+    onChange('');
+    setQuery('');
+    setIsOpen(false);
+  };
+
+  const displayVal = isOpen ? query : (value || '');
+
+  return (
+    <div ref={wrapperRef} className="relative mt-1">
+      <div className="relative flex items-center">
+        <Building2 className="absolute left-2.5 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+        <input
+          type="text"
+          placeholder={placeholder}
+          value={displayVal}
+          onFocus={() => {
+            setQuery(value || '');
+            setIsOpen(true);
+          }}
+          onChange={handleInputChange}
+          className="w-full pl-8 pr-7 py-1.5 rounded-md border border-slate-300 bg-white font-medium text-slate-900 text-xs shadow-xs outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={handleClear}
+            className="absolute right-2 text-slate-400 hover:text-slate-600 p-0.5"
+            title="Clear company"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl py-1 text-xs">
+          {query.trim() && !filteredOrgs.some(o => o.name.toLowerCase() === query.trim().toLowerCase()) && (
+            <button
+              type="button"
+              onClick={() => handleSelectOrg(query.trim())}
+              className="w-full px-3 py-1.5 text-left text-indigo-600 hover:bg-indigo-50 font-bold border-b border-slate-100 flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Use &ldquo;{query.trim()}&rdquo;
+            </button>
+          )}
+          {filteredOrgs.length === 0 && !query.trim() ? (
+            <div className="px-3 py-3 text-center text-slate-400 font-medium">
+              Start typing to search companies...
+            </div>
+          ) : filteredOrgs.length === 0 ? (
+            <div className="px-3 py-3 text-center text-slate-400 font-medium">
+              No matching company found.
+            </div>
+          ) : (
+            filteredOrgs.map((org) => {
+              const isSelected = org.name.toLowerCase() === (value || '').toLowerCase();
+              return (
+                <button
+                  key={org.id || org.name}
+                  type="button"
+                  onClick={() => handleSelectOrg(org.name, org.id)}
+                  className={`w-full px-3 py-1.5 text-left hover:bg-indigo-50/80 transition-colors flex items-center justify-between ${
+                    isSelected ? 'bg-indigo-50 font-bold text-indigo-700' : 'text-slate-700 font-medium'
+                  }`}
+                >
+                  <span className="truncate">{org.name}</span>
+                  {org.contacts ? (
+                    <span className="text-[10px] text-slate-400 shrink-0 ml-2">
+                      {org.contacts} {org.contacts === 1 ? 'contact' : 'contacts'}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<any[]>([]);
   const [deals, setDeals] = useState<any[]>([]);
+
+  // Real organizations list derived from all contacts in CRM
+  const allOrganizations = useMemo(() => {
+    const orgMap = new Map<string, { id?: string | null; name: string; contacts: number }>();
+    for (const c of contacts) {
+      if (!c.organisation || !String(c.organisation).trim()) continue;
+      const cleanName = cleanOrganizationName(c.organisation);
+      if (!cleanName || cleanName === 'No organization') continue;
+      const key = canonicalOrganization(cleanName);
+      if (!key) continue;
+      const existing = orgMap.get(key);
+      if (existing) {
+        existing.contacts += 1;
+        if (!existing.id && c.organizationId) existing.id = c.organizationId;
+      } else {
+        orgMap.set(key, {
+          id: c.organizationId || null,
+          name: cleanName,
+          contacts: 1,
+        });
+      }
+    }
+    return Array.from(orgMap.values()).sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name));
+  }, [contacts]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [contactPage, setContactPage] = useState(1);
@@ -347,33 +498,49 @@ export default function ContactsPage() {
     setProfileLoading(true);
     setShowEventLog(false);
     setContactDealSuccess(false);
+
+    // Synchronously find contact from list and any existing deal
+    const contactFromList = contacts.find(c => c.id === contactId);
+    const existingDeal = preselectedDeal || deals.find(d => d.contactId === contactId);
+    const initialCompany = existingDeal?.organizationName || existingDeal?.companyName || contactFromList?.organisation || '';
+    const initialPerson = existingDeal?.contactName || contactFromList?.name || '';
+    const initialDealName = existingDeal?.name || computeDealName(initialPerson, initialCompany);
+    const initialStage = existingDeal ? getDealStage(existingDeal) : (contactFromList ? getContactStage(contactFromList) : 'FIRST_CALL');
+
+    // Immediately pre-populate form so sidebar opens with company name and deal fields already set
+    setContactDealForm({
+      id: existingDeal?.id || '',
+      name: initialDealName,
+      companyName: initialCompany,
+      stage: initialStage,
+      amount: existingDeal?.amount ? String(existingDeal.amount) : '',
+      closingDate: existingDeal?.closingDate ? new Date(existingDeal.closingDate).toISOString().slice(0, 10) : '',
+      description: existingDeal?.description || '',
+    });
+
+    // Provide optimistic selectedProfile so drawer opens instantly without a blank loading screen
+    if (contactFromList) {
+      setSelectedProfile((prev: any) => ({
+        contact: contactFromList,
+        relationship: { stage: initialStage, summary: prev?.relationship?.summary || '', factsJson: prev?.relationship?.factsJson || [] },
+        events: prev?.events || [],
+      }));
+    }
+
     try {
       const res = await fetch(`/api/contacts/${contactId}?workspaceId=ws_default`);
       const data = await res.json();
       if (data && !data.error) {
         setSelectedProfile(data);
-        const existingDeal = preselectedDeal || deals.find(d => d.contactId === contactId);
-        if (existingDeal) {
-          setContactDealForm({
-            id: existingDeal.id,
-            name: existingDeal.name || '',
-            companyName: existingDeal.organizationName || existingDeal.companyName || data.contact?.organisation || '',
-            stage: getDealStage(existingDeal),
-            amount: existingDeal.amount ? String(existingDeal.amount) : '',
-            closingDate: existingDeal.closingDate ? new Date(existingDeal.closingDate).toISOString().slice(0, 10) : '',
-            description: existingDeal.description || '',
-          });
-        } else {
-          setContactDealForm({
-            id: '',
-            name: `${data.contact.name}${data.contact.organisation ? ' + ' + data.contact.organisation : ''}`,
-            companyName: data.contact.organisation || '',
-            stage: data.relationship?.stage ? getContactStage(data.relationship) : 'FIRST_CALL',
-            amount: '',
-            closingDate: '',
-            description: '',
-          });
-        }
+        const resolvedCompany = existingDeal?.organizationName || existingDeal?.companyName || data.contact?.organisation || contactFromList?.organisation || '';
+        const resolvedPerson = data.contact?.name || contactFromList?.name || '';
+        setContactDealForm(prev => ({
+          ...prev,
+          id: existingDeal?.id || prev.id || '',
+          name: prev.name || existingDeal?.name || computeDealName(resolvedPerson, resolvedCompany),
+          companyName: prev.companyName || resolvedCompany,
+          stage: prev.stage || (existingDeal ? getDealStage(existingDeal) : (data.relationship?.stage ? getContactStage(data.relationship) : 'FIRST_CALL')),
+        }));
       }
     } catch (e) {
       console.error(e);
@@ -453,14 +620,14 @@ export default function ContactsPage() {
     setAddForm(nextForm);
   };
 
-  const handleCompanyChangeForDeal = (companyName: string) => {
+  const handleCompanyChangeForDeal = (companyName: string, orgId?: string) => {
     const contact = contacts.find(c => c.id === addForm.contactId);
     const personName = contact ? contact.name : '';
-    const matchingOrg = organizations.find(o => canonicalOrganization(o.name) === canonicalOrganization(companyName));
+    const matchingOrg = allOrganizations.find(o => canonicalOrganization(o.name) === canonicalOrganization(companyName));
     const nextForm: Record<string, string> = {
       ...addForm,
       companyName,
-      organizationId: matchingOrg?.id || addForm.organizationId || '',
+      organizationId: orgId || matchingOrg?.id || addForm.organizationId || '',
     };
     if (!isCustomDealName) {
       nextForm.name = computeDealName(personName, companyName);
@@ -627,11 +794,13 @@ export default function ContactsPage() {
       loadProfile(deal.contactId, deal);
       return;
     }
+    const c = contacts.find(item => item.id === deal.contactId);
+    const compName = deal.organizationName || deal.companyName || c?.organisation || '';
     setSelectedDeal(deal);
     setDealError(null);
     setDealEditForm({
       name: deal.name || '',
-      companyName: deal.organizationName || deal.companyName || '',
+      companyName: compName,
       contactId: deal.contactId || '',
       stage: getDealStage(deal),
       amount: deal.amount ? String(deal.amount) : '',
@@ -647,10 +816,11 @@ export default function ContactsPage() {
 
     try {
       const contactId = selectedProfile.contact.id;
-      const matchingOrg = organizations.find(o =>
+      const matchingOrg = allOrganizations.find(o =>
         canonicalOrganization(o.name) === canonicalOrganization(contactDealForm.companyName)
       );
       const targetStage = contactDealForm.stage || 'FIRST_CALL';
+      const companyVal = contactDealForm.companyName?.trim() || '';
 
       if (contactDealForm.id) {
         // Update existing deal
@@ -671,7 +841,12 @@ export default function ContactsPage() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Failed to update deal');
         if (data.deal) {
-          setDeals(current => current.map(d => d.id === contactDealForm.id ? { ...d, ...data.deal } : d));
+          const enriched = {
+            ...data.deal,
+            organizationName: companyVal || matchingOrg?.name || selectedProfile.contact.organisation,
+            contactName: selectedProfile.contact.name,
+          };
+          setDeals(current => current.map(d => d.id === contactDealForm.id ? { ...d, ...enriched } : d));
         }
       } else {
         // Create new deal
@@ -693,27 +868,44 @@ export default function ContactsPage() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Failed to create deal');
         if (data.deal) {
-          setDeals(current => [data.deal, ...current]);
+          const enriched = {
+            ...data.deal,
+            organizationName: companyVal || matchingOrg?.name || selectedProfile.contact.organisation,
+            contactName: selectedProfile.contact.name,
+          };
+          setDeals(current => [enriched, ...current]);
           setContactDealForm(f => ({ ...f, id: data.deal.id }));
         }
       }
 
-      // Also update relationship stage if changed
-      if (selectedProfile.relationship?.stage !== targetStage) {
-        await fetch(`/api/contacts/${contactId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            workspaceId: 'ws_default',
-            stage: targetStage,
-          }),
-        });
-        setSelectedProfile((prev: any) => ({
-          ...prev,
-          relationship: { ...prev.relationship, stage: targetStage },
-        }));
-        setContacts(current => current.map(c => c.id === contactId ? { ...c, stage: targetStage } : c));
-      }
+      // Also update contact stage and organisation
+      await fetch(`/api/contacts/${contactId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: 'ws_default',
+          stage: targetStage,
+          organisation: companyVal || undefined,
+          organizationId: matchingOrg?.id || undefined,
+        }),
+      });
+
+      setSelectedProfile((prev: any) => ({
+        ...prev,
+        contact: {
+          ...prev.contact,
+          organisation: companyVal || prev.contact.organisation,
+          organizationId: matchingOrg?.id || prev.contact.organizationId,
+        },
+        relationship: { ...prev.relationship, stage: targetStage },
+      }));
+
+      setContacts(current => current.map(c => c.id === contactId ? {
+        ...c,
+        stage: targetStage,
+        organisation: companyVal || c.organisation,
+        organizationId: matchingOrg?.id || c.organizationId,
+      } : c));
 
       setContactDealSuccess(true);
       setTimeout(() => setContactDealSuccess(false), 3000);
@@ -1343,19 +1535,11 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                 {/* 2. Company Name */}
                 <div>
                   <label className="text-xs font-bold text-slate-700">Company Name</label>
-                  <input
-                    type="text"
-                    list="company-list"
-                    placeholder="Search or enter company name"
+                  <SearchableCompanySelect
+                    organizations={allOrganizations}
                     value={addForm.companyName || ''}
-                    onChange={(e) => handleCompanyChangeForDeal(e.target.value)}
-                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                    onChange={(val, orgId) => handleCompanyChangeForDeal(val, orgId)}
                   />
-                  <datalist id="company-list">
-                    {organizations.map(org => (
-                      <option key={org.name} value={org.name} />
-                    ))}
-                  </datalist>
                 </div>
 
                 {/* 3. Contact Name */}
@@ -1513,18 +1697,17 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               {/* Company Name */}
               <div>
                 <label className="font-bold text-slate-700">Company Name</label>
-                <input
-                  type="text"
-                  list="drawer-company-list"
+                <SearchableCompanySelect
+                  organizations={allOrganizations}
                   value={dealEditForm.companyName || ''}
-                  onChange={(e) => setDealEditForm(f => ({ ...f, companyName: e.target.value }))}
-                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 text-xs"
+                  onChange={(val, orgId) => {
+                    setDealEditForm(f => ({
+                      ...f,
+                      companyName: val,
+                      organizationId: orgId || f.organizationId,
+                    }));
+                  }}
                 />
-                <datalist id="drawer-company-list">
-                  {organizations.map(org => (
-                    <option key={org.name} value={org.name} />
-                  ))}
-                </datalist>
               </div>
 
               {/* Contact Name */}
@@ -1799,12 +1982,22 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                     {/* Company Name */}
                     <div>
                       <label className="font-bold text-slate-700 text-[11px]">Company Name</label>
-                      <input
-                        type="text"
+                      <SearchableCompanySelect
+                        organizations={allOrganizations}
                         value={contactDealForm.companyName || ''}
-                        onChange={(e) => setContactDealForm(f => ({ ...f, companyName: e.target.value }))}
-                        placeholder="Company or Organization"
-                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        onChange={(val, orgId) => {
+                          setContactDealForm(f => {
+                            const pName = selectedProfile?.contact?.name || '';
+                            const prevComputed = computeDealName(pName, f.companyName || '');
+                            const shouldUpdateName = !f.name || f.name === prevComputed;
+                            return {
+                              ...f,
+                              companyName: val,
+                              name: shouldUpdateName ? computeDealName(pName, val) : f.name,
+                              organizationId: orgId || f.organizationId,
+                            };
+                          });
+                        }}
                       />
                     </div>
 

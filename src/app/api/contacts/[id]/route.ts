@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { ContactService } from '@/core/contacts/service';
-import { relationships, agents } from '@/db/schema';
+import { contacts, relationships, agents } from '@/db/schema';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   try {
@@ -35,6 +35,19 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         userId: body.userId || 'operator',
       });
       return NextResponse.json({ contact: updated });
+    }
+
+    let updatedContact: any = null;
+    if (body.organisation !== undefined || body.organizationId !== undefined) {
+      const updateData: Record<string, any> = { updatedAt: new Date() };
+      if (body.organisation !== undefined) updateData.organisation = body.organisation || null;
+      if (body.organizationId !== undefined) updateData.organizationId = body.organizationId || null;
+      const [res] = await db
+        .update(contacts)
+        .set(updateData)
+        .where(and(eq(contacts.id, params.id), eq(contacts.workspaceId, workspaceId)))
+        .returning();
+      updatedContact = res;
     }
 
     if (body.stage !== undefined) {
@@ -74,8 +87,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
             stage,
           })
           .returning();
-        return NextResponse.json({ success: true, relationship: newRel });
+        return NextResponse.json({ success: true, relationship: newRel, contact: updatedContact });
       }
+    }
+
+    if (updatedContact) {
+      return NextResponse.json({ success: true, contact: updatedContact });
     }
 
     return NextResponse.json({ error: 'No valid patch parameters provided' }, { status: 400 });

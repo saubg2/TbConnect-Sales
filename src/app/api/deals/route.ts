@@ -88,7 +88,32 @@ export async function POST(req: Request) {
       rep: body.rep || null,
     }).returning();
 
-    return NextResponse.json({ deal }, { status: 201 });
+    const [dealWithJoins] = await db
+      .select({
+        id: deals.id,
+        workspaceId: deals.workspaceId,
+        owner: deals.owner,
+        name: deals.name,
+        contactId: deals.contactId,
+        organizationId: deals.organizationId,
+        probability: deals.probability,
+        stage: deals.stage,
+        amount: deals.amount,
+        closingDate: deals.closingDate,
+        description: deals.description,
+        rep: deals.rep,
+        createdAt: deals.createdAt,
+        updatedAt: deals.updatedAt,
+        contactName: contacts.name,
+        organizationName: organizations.name,
+      })
+      .from(deals)
+      .leftJoin(contacts, eq(contacts.id, deals.contactId))
+      .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+      .where(eq(deals.id, deal.id))
+      .limit(1);
+
+    return NextResponse.json({ deal: dealWithJoins || deal }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
