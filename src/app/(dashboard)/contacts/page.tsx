@@ -1492,9 +1492,14 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
     const list: MeetingItem[] = [];
 
-    // 1. Scan contacts and their relationships (facts_json & summary)
+    // 1. Scan contacts and their relationships (facts_json)
     for (const c of contacts) {
-      const facts = Array.isArray(c.factsJson) ? c.factsJson : [];
+      let facts: string[] = [];
+      if (Array.isArray(c.factsJson)) {
+        facts = c.factsJson;
+      } else if (typeof c.factsJson === 'string') {
+        try { facts = JSON.parse(c.factsJson); } catch (e) { facts = []; }
+      }
       const deal = deals.find(d => (d.contactId || d.contact_id) === c.id);
 
       for (const f of facts) {
@@ -1520,54 +1525,6 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               rawText: f,
             });
           }
-        }
-      }
-
-      // 2. Check deals with closing/meeting target dates >= today
-      if (deal && deal.closingDate) {
-        const d = new Date(deal.closingDate).toISOString().slice(0, 10);
-        if (d >= todayStr && !list.some(m => m.contactId === c.id && m.date === d)) {
-          list.push({
-            id: `deal-${deal.id}-${d}`,
-            date: d,
-            time: 'EOD',
-            contactId: c.id,
-            contactName: c.name,
-            email: c.emailNormalized || '',
-            company: deal.organizationName || c.organisation || '—',
-            country: c.country || '—',
-            stage: getDealStage(deal),
-            dealId: deal.id,
-            dealName: deal.name,
-            zoomLink: extractZoom(deal.description || ''),
-            details: `Deal milestone / closing: ${deal.name}`,
-            rawText: deal.description || '',
-          });
-        }
-      }
-    }
-
-    // Also include any deals without contacts that have closing dates >= today
-    for (const deal of deals) {
-      if (!deal.contactId && deal.closingDate) {
-        const d = new Date(deal.closingDate).toISOString().slice(0, 10);
-        if (d >= todayStr && !list.some(m => m.dealId === deal.id && m.date === d)) {
-          list.push({
-            id: `deal-unlinked-${deal.id}-${d}`,
-            date: d,
-            time: 'EOD',
-            contactId: '',
-            contactName: deal.contactName || 'Unassigned',
-            email: '',
-            company: deal.organizationName || deal.companyName || '—',
-            country: '—',
-            stage: getDealStage(deal),
-            dealId: deal.id,
-            dealName: deal.name,
-            zoomLink: extractZoom(deal.description || ''),
-            details: `Deal milestone: ${deal.name}`,
-            rawText: deal.description || '',
-          });
         }
       }
     }

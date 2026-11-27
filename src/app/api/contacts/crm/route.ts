@@ -29,6 +29,8 @@ export async function GET(req: Request) {
         createdAt: contacts.createdAt,
         relationshipId: relationships.id,
         stage: relationships.stage,
+        factsJson: relationships.factsJson,
+        relationshipSummary: relationships.summary,
       })
       .from(contacts)
       .leftJoin(
