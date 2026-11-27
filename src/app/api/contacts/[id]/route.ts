@@ -38,10 +38,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     }
 
     let updatedContact: any = null;
-    if (body.organisation !== undefined || body.organizationId !== undefined) {
+    if (body.organisation !== undefined || body.organizationId !== undefined || body.country !== undefined) {
       const updateData: Record<string, any> = { updatedAt: new Date() };
       if (body.organisation !== undefined) updateData.organisation = body.organisation || null;
       if (body.organizationId !== undefined) updateData.organizationId = body.organizationId || null;
+      if (body.country !== undefined) updateData.country = body.country || null;
       const [res] = await db
         .update(contacts)
         .set(updateData)

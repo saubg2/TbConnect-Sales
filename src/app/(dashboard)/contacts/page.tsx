@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   Plus,
+  Check,
   X,
   Calendar,
   Trash2,
@@ -252,6 +253,132 @@ function SearchableContactSelect({
   );
 }
 
+function SearchableCountryMultiSelect({
+  selectedCountries,
+  onChange,
+}: {
+  selectedCountries: string[];
+  onChange: (countries: string[]) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const allAvailableCountries = useMemo(() => {
+    const codes = [
+      'AU', 'BD', 'BE', 'BJ', 'BR', 'BW', 'BY', 'CA',
+      'CD', 'CH', 'CM', 'CN', 'CO', 'DE', 'DK', 'DO',
+      'ES', 'ET', 'FR', 'GB', 'GH', 'GM', 'HT', 'ID',
+      'IN', 'IT', 'JP', 'KE', 'KG', 'KH', 'KR', 'KW',
+      'KZ', 'LK', 'LS', 'MD', 'MG', 'MM', 'MN', 'MW',
+      'MX', 'MZ', 'NA', 'NE', 'NG', 'NL', 'NP', 'NZ',
+      'PA', 'PE', 'PG', 'PH', 'PK', 'PY', 'RU', 'RW',
+      'SB', 'SD', 'SE', 'SG', 'SN', 'SO', 'SZ', 'TH',
+      'TJ', 'TW', 'TZ', 'UA', 'UG', 'US', 'VN', 'ZA',
+      'ZM', 'ZW'
+    ];
+    return codes
+      .map(code => ({ code, name: countryName(code) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allAvailableCountries;
+    return allAvailableCountries.filter(c =>
+      c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
+    );
+  }, [allAvailableCountries, query]);
+
+  const toggleCountry = (code: string) => {
+    if (selectedCountries.includes(code)) {
+      onChange(selectedCountries.filter(c => c !== code));
+    } else {
+      onChange([...selectedCountries, code]);
+    }
+  };
+
+  return (
+    <div ref={wrapperRef} className="relative w-full">
+      <div
+        onClick={() => setIsOpen(prev => !prev)}
+        className="w-full min-h-[34px] px-2.5 py-1 rounded-md border-2 border-slate-300 bg-white flex flex-wrap items-center gap-1.5 cursor-pointer shadow-xs focus-within:border-indigo-600"
+      >
+        {selectedCountries.length === 0 ? (
+          <span className="text-xs text-slate-400 font-medium">Select country / countries...</span>
+        ) : (
+          selectedCountries.map(code => (
+            <span
+              key={code}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-bold text-xs"
+            >
+              <span>{countryName(code)}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleCountry(code);
+                }}
+                className="text-indigo-400 hover:text-indigo-700"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))
+        )}
+      </div>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border-2 border-slate-300 bg-white shadow-xl py-1 text-xs">
+          <div className="p-1.5 border-b border-slate-200 sticky top-0 bg-white">
+            <div className="relative flex items-center">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2" />
+              <input
+                type="text"
+                autoFocus
+                placeholder="Search country..."
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                className="w-full pl-7 pr-2 py-1 text-xs border border-slate-200 rounded outline-none focus:border-indigo-600"
+              />
+            </div>
+          </div>
+          {filtered.length === 0 ? (
+            <div className="px-3 py-3 text-center text-slate-400 font-medium">No country found.</div>
+          ) : (
+            filtered.map(c => {
+              const isChecked = selectedCountries.includes(c.code);
+              return (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => toggleCountry(c.code)}
+                  className={`w-full px-3 py-1.5 text-left hover:bg-indigo-50/80 transition-colors flex items-center justify-between ${
+                    isChecked ? 'bg-indigo-50 font-bold text-indigo-900' : 'text-slate-700 font-medium'
+                  }`}
+                >
+                  <span>{c.name} ({c.code})</span>
+                  {isChecked && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                </button>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SearchableCompanySelect({
   organizations,
   value,
@@ -452,6 +579,12 @@ export default function ContactsPage() {
   const [progressDate, setProgressDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [progressText, setProgressText] = useState('');
   const [progressSaving, setProgressSaving] = useState(false);
+
+  // Next Call scheduling state
+  const [nextCallDate, setNextCallDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [nextCallTime, setNextCallTime] = useState('09:30 PM');
+  const [nextCallZoom, setNextCallZoom] = useState('');
+  const [nextCallSaving, setNextCallSaving] = useState(false);
 
   const fetchContacts = async () => {
     setLoading(true);
@@ -846,6 +979,34 @@ export default function ContactsPage() {
     loadProfile(null, deal);
   };
 
+  const handleUpdateContactCountries = async (contactId: string, countries: string[]) => {
+    const countryString = countries.join(', ');
+    try {
+      const res = await fetch(`/api/contacts/${contactId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: 'ws_default',
+          country: countryString,
+        }),
+      });
+      if (!res.ok) throw new Error('Failed to update country');
+      setSelectedProfile((prev: any) => ({
+        ...prev,
+        contact: {
+          ...prev.contact,
+          country: countryString,
+        },
+      }));
+      setContacts(current => current.map(c => c.id === contactId ? {
+        ...c,
+        country: countryString,
+      } : c));
+    } catch (e: any) {
+      alert(`Error updating countries: ${e.message}`);
+    }
+  };
+
   const handleSaveContactDeal = async () => {
     if (!selectedProfile?.contact) return;
     setContactDealSaving(true);
@@ -1033,6 +1194,59 @@ export default function ContactsPage() {
       }
     } catch (err: any) {
       console.error('Failed to delete progress:', err);
+    }
+  };
+
+  const handleAddNextCall = async () => {
+    const date = nextCallDate || new Date().toISOString().slice(0, 10);
+    const time = nextCallTime.trim() || 'TBD';
+    const zoom = nextCallZoom.trim();
+    let text = `Next call scheduled: ${date} at ${time} IST`;
+    if (zoom) text += ` | Zoom: ${zoom}`;
+
+    setNextCallSaving(true);
+    try {
+      if (selectedProfile?.contact?.id) {
+        const res = await fetch(`/api/contacts/${selectedProfile.contact.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            addProgress: { date, text },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to schedule next call');
+        if (data.relationship) {
+          setSelectedProfile((prev: any) => ({
+            ...prev,
+            relationship: data.relationship,
+          }));
+        }
+      } else if (contactDealForm.id) {
+        const res = await fetch(`/api/deals/${contactDealForm.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            addNote: { date, text },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to schedule next call');
+        setSelectedProfile((prev: any) => ({
+          ...prev,
+          relationship: {
+            ...prev?.relationship,
+            factsJson: [...(prev?.relationship?.factsJson || []), `[${date}] ${text}`],
+          },
+        }));
+      }
+      setNextCallZoom('');
+    } catch (err: any) {
+      alert(`Error scheduling next call: ${err.message}`);
+    } finally {
+      setNextCallSaving(false);
     }
   };
 
@@ -2050,65 +2264,59 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
       {/* Contact & Relationship Detail Drawer */}
       {selectedContactId && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex justify-end">
-          <div className="w-full max-w-xl bg-white border-l border-slate-200 p-8 space-y-6 overflow-y-auto shadow-2xl">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex justify-end font-sans" style={{ fontFamily: 'Verdana, Geneva, Tahoma, sans-serif' }}>
+          <div className="w-full max-w-xl bg-white border-l border-slate-300 p-6 space-y-4 overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-lg font-black text-slate-900">Relationship Memory</h3>
+                <h3 className="text-base font-black text-slate-900 tracking-tight">Relationship & Deal Workspace</h3>
               </div>
               <button
                 onClick={() => {
                   setSelectedContactId(null);
                   setSelectedProfile(null);
                 }}
-                className="text-slate-400 hover:text-slate-900"
+                className="text-slate-400 hover:text-slate-900 p-1"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {profileLoading || !selectedProfile ? (
-              <div className="py-16 text-center text-sm text-slate-700 font-bold">Loading profile...</div>
+              <div className="py-16 text-center text-xs text-slate-700 font-bold">Loading profile...</div>
             ) : (
-              <div className="space-y-6 text-sm">
+              <div className="space-y-4 text-xs">
                 {/* 1. Compact Deal Box */}
-                <div className="rounded-2xl border-2 border-slate-300 bg-white p-5 space-y-4 shadow-sm">
+                <div className="border border-slate-300 bg-white p-4 space-y-3 shadow-xs">
                   <div className="flex items-start justify-between">
                     <div>
-                      <div className="text-[11px] font-black uppercase tracking-wider text-indigo-700">Commercial Deal & Lead</div>
-                      <div className="text-lg font-black text-slate-900 mt-0.5">{selectedProfile.contact.name}</div>
-                      <div className="text-slate-700 font-mono text-xs font-semibold">{selectedProfile.contact.emailNormalized}</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Commercial Deal & Lead</div>
+                      <div className="text-base font-bold text-slate-900 mt-0.5">{selectedProfile.contact.name}</div>
+                      <div className="text-slate-600 font-mono text-[11px]">{selectedProfile.contact.emailNormalized}</div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {selectedProfile.contact.isSuppressed ? (
-                        <span className="px-2.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300">
-                          Suppressed
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                          Eligible
-                        </span>
-                      )}
+                    <div>
+                      <span className="px-2.5 py-1 text-[11px] font-bold bg-indigo-50 text-indigo-900 border border-indigo-200">
+                        Stage: {pipelineStages.find(s => s.key === (contactDealForm.stage || selectedProfile.relationship?.stage) || s.altKeys?.includes(contactDealForm.stage || selectedProfile.relationship?.stage))?.label || contactDealForm.stage || selectedProfile.relationship?.stage || 'Call Scheduled (Needs Analysis)'}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-300 text-xs">
+                  <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-200 text-xs">
                     {/* Deal Name */}
                     <div className="col-span-2">
-                      <label className="font-black text-slate-800 text-xs">Deal Name *</label>
+                      <label className="font-bold text-slate-700 text-[11px]">Deal Name *</label>
                       <input
                         type="text"
                         value={contactDealForm.name || ''}
                         onChange={(e) => setContactDealForm(f => ({ ...f, name: e.target.value }))}
                         placeholder="e.g. Ani Herna Sari + Rekat Peduli Indonesia Foundation"
-                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-0.5 border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
                       />
                     </div>
 
                     {/* Company Name */}
                     <div>
-                      <label className="font-black text-slate-800 text-xs">Company Name</label>
+                      <label className="font-bold text-slate-700 text-[11px]">Company Name</label>
                       <SearchableCompanySelect
                         organizations={allOrganizations}
                         value={contactDealForm.companyName || ''}
@@ -2130,11 +2338,11 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
                     {/* Stage */}
                     <div>
-                      <label className="font-black text-slate-800 text-xs">Stage</label>
+                      <label className="font-bold text-slate-700 text-[11px]">Stage</label>
                       <select
-                        value={contactDealForm.stage || 'FIRST_CALL'}
+                        value={contactDealForm.stage || 'NEEDS_ANALYSIS'}
                         onChange={(e) => setContactDealForm(f => ({ ...f, stage: e.target.value }))}
-                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-0.5 border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
                       >
                         <option value="QUALIFICATION">Qualification</option>
                         <option value="OUTREACH">Outreach</option>
@@ -2149,9 +2357,9 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
                     {/* Amount */}
                     <div>
-                      <label className="font-black text-slate-800 text-xs">Amount</label>
-                      <div className="relative mt-1 flex items-center">
-                        <span className="absolute left-2.5 font-bold text-slate-600 text-xs">₹</span>
+                      <label className="font-bold text-slate-700 text-[11px]">Amount</label>
+                      <div className="relative mt-0.5 flex items-center">
+                        <span className="absolute left-2 font-bold text-slate-500 text-xs">₹</span>
                         <input
                           type="number"
                           min="0"
@@ -2159,43 +2367,64 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                           placeholder="0"
                           value={contactDealForm.amount || ''}
                           onChange={(e) => setContactDealForm(f => ({ ...f, amount: e.target.value }))}
-                          className="w-full pl-6 pr-3 py-1.5 rounded-md border-2 border-slate-300 bg-white font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                          className="w-full pl-5 pr-2.5 py-1.5 border border-slate-300 bg-white font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
                         />
                       </div>
                     </div>
 
                     {/* Closing Date */}
                     <div>
-                      <label className="font-black text-slate-800 text-xs">Closing Date</label>
+                      <label className="font-bold text-slate-700 text-[11px]">Closing Date</label>
                       <input
                         type="date"
                         value={contactDealForm.closingDate || ''}
                         onChange={(e) => setContactDealForm(f => ({ ...f, closingDate: e.target.value }))}
-                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-0.5 border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
                       />
                     </div>
 
                     {/* Description */}
                     <div className="col-span-2">
-                      <label className="font-black text-slate-800 text-xs">Description</label>
+                      <label className="font-bold text-slate-700 text-[11px]">Description</label>
                       <textarea
                         rows={2}
                         placeholder="Deal notes or requirements..."
                         value={contactDealForm.description || ''}
                         onChange={(e) => setContactDealForm(f => ({ ...f, description: e.target.value }))}
-                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-0.5 border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
+                      />
+                    </div>
+
+                    {/* Searchable Multi-Country Select */}
+                    <div className="col-span-2">
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="font-bold text-slate-700 text-[11px]">Country</label>
+                        {selectedProfile.contact.country && (
+                          <span className="text-[10px] text-slate-500">
+                            {selectedProfile.contact.country.split(',').map((c: string) => countryName(c.trim())).join(', ')}
+                          </span>
+                        )}
+                      </div>
+                      <SearchableCountryMultiSelect
+                        selectedCountries={
+                          selectedProfile.contact.country
+                            ? selectedProfile.contact.country.split(',').map((c: string) => c.trim()).filter(Boolean)
+                            : []
+                        }
+                        onChange={(countries) => {
+                          if (selectedProfile.contact?.id) {
+                            handleUpdateContactCountries(selectedProfile.contact.id, countries);
+                          }
+                        }}
                       />
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-300">
-                    <div className="text-xs text-slate-700 font-medium">
-                      Country: <span className="font-black text-slate-900">{countryName(selectedProfile.contact.country) || 'Unknown'}</span>
-                    </div>
+                  <div className="flex items-center justify-end pt-2 border-t border-slate-200">
                     <div className="flex items-center gap-2">
                       {contactDealSuccess && (
-                        <span className="text-xs font-black text-emerald-800 flex items-center gap-1">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Saved!
+                        <span className="text-xs font-bold text-emerald-800 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Saved!
                         </span>
                       )}
                       {contactDealForm.id && (
@@ -2212,7 +2441,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                         type="button"
                         onClick={handleSaveContactDeal}
                         disabled={contactDealSaving || !contactDealForm.name?.trim()}
-                        className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-black text-white shadow-xs transition disabled:opacity-40"
+                        className="bg-indigo-600 hover:bg-indigo-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-40"
                       >
                         {contactDealSaving ? 'Saving…' : contactDealForm.id ? 'Save Deal' : 'Create Deal'}
                       </button>
@@ -2221,89 +2450,30 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                 </div>
 
                 {/* 2. Relationship State */}
-                <div className="p-5 rounded-2xl border-2 border-slate-300 bg-white space-y-4 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black text-slate-900 text-sm">Relationship Context</span>
-                    <span className="px-3 py-1 rounded-md text-xs font-black bg-indigo-100 text-indigo-900 border border-indigo-300">
-                      Stage: {pipelineStages.find(s => s.key === selectedProfile.relationship?.stage || s.altKeys?.includes(selectedProfile.relationship?.stage))?.label || selectedProfile.relationship?.stage || 'NEW'}
+                <div className="border border-slate-300 bg-white p-4 space-y-3 shadow-xs">
+                  <div className="flex items-center justify-between pb-1 border-b border-slate-200">
+                    <span className="font-bold text-slate-900 text-xs uppercase tracking-wide">Relationship Context</span>
+                    <span className="text-[10px] font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.5">
+                      {(Array.isArray(selectedProfile.relationship?.factsJson) ? selectedProfile.relationship.factsJson.length : 0)} entries
                     </span>
                   </div>
 
-                  <div className="text-slate-900 bg-slate-50 p-3.5 rounded-xl border border-slate-300 leading-relaxed text-xs">
-                    <div className="text-[11px] text-slate-700 font-black uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                      Memory Summary:
+                  {/* 1. Add Progress Note Form & Progress Log (comes FIRST above memory summary) */}
+                  <div className="space-y-2.5">
+                    <div className="text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                      Log Progress with Dates
                     </div>
-                    <div className="text-slate-800 font-medium">
-                      {selectedProfile.relationship?.summary || 'No conversations recorded yet.'}
-                    </div>
-                  </div>
-
-                  {/* Deal Notes & Relationship Progress */}
-                  <div className="space-y-3 pt-2 border-t border-slate-300">
-                    <div className="flex items-center justify-between">
-                      <div className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-                        Deal Notes & Progress Log
-                      </div>
-                      <span className="text-[11px] font-black text-indigo-950 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-                        {(Array.isArray(selectedProfile.relationship?.factsJson) ? selectedProfile.relationship.factsJson.length : 0)} notes
-                      </span>
-                    </div>
-
-                    {Array.isArray(selectedProfile.relationship?.factsJson) && selectedProfile.relationship.factsJson.length > 0 ? (
-                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                        {selectedProfile.relationship.factsJson.map((f: string, idx: number) => {
-                          const match = f.match(/^\[(.*?)\]\s*(.*)$/) || f.match(/^(\d{4}-\d{2}-\d{2})\s*[-—:]\s*(.*)$/);
-                          const datePart = match ? match[1] : null;
-                          const textPart = match ? match[2] : f;
-
-                          return (
-                            <div
-                              key={idx}
-                              className="group p-3 rounded-lg border-2 border-slate-300 bg-white text-xs flex items-start justify-between gap-2 shadow-xs hover:border-indigo-400 transition"
-                            >
-                              <div className="flex-1 leading-snug">
-                                {datePart ? (
-                                  <div className="flex items-center gap-2 mb-1">
-                                    <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-black font-mono text-[10px] border border-indigo-300">
-                                      {datePart}
-                                    </span>
-                                  </div>
-                                ) : null}
-                                <div className="text-slate-900 font-bold">{textPart}</div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteProgress(idx)}
-                                title="Remove note"
-                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition-opacity p-1 shrink-0"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="text-xs text-slate-600 font-semibold italic bg-slate-50 border border-slate-300 rounded-lg p-3 text-center">
-                        No progress notes recorded yet. Add the first note below.
-                      </div>
-                    )}
 
                     {/* Add Progress Note Form */}
-                    <div className="p-3.5 rounded-xl border-2 border-indigo-300 bg-indigo-50/70 space-y-2.5 mt-2">
-                      <div className="text-xs font-black text-indigo-950 uppercase tracking-wider flex items-center justify-between">
-                        <span>Add Progress Note with Date</span>
-                        <span className="text-[10px] font-bold text-indigo-700">Records to deal & relationship</span>
-                      </div>
+                    <div className="border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
                       <div className="grid grid-cols-3 gap-2">
                         <div className="col-span-1">
                           <input
                             type="date"
                             value={progressDate}
                             onChange={(e) => setProgressDate(e.target.value)}
-                            className="w-full px-2.5 py-2 rounded-md border-2 border-slate-300 bg-white text-slate-900 font-bold text-xs shadow-2xs outline-none focus:border-indigo-600"
+                            className="w-full px-2 py-1 border border-slate-300 bg-white text-slate-900 font-bold text-xs outline-none focus:border-indigo-600"
                           />
                         </div>
                         <div className="col-span-2">
@@ -2318,49 +2488,177 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                                 handleAddProgress();
                               }
                             }}
-                            className="w-full px-3 py-2 rounded-md border-2 border-slate-300 bg-white text-slate-900 font-semibold text-xs shadow-2xs outline-none focus:border-indigo-600"
+                            className="w-full px-2.5 py-1 border border-slate-300 bg-white text-slate-900 font-medium text-xs outline-none focus:border-indigo-600"
                           />
                         </div>
                       </div>
-                      <div className="flex justify-end pt-0.5">
+                      <div className="flex justify-end">
                         <button
                           type="button"
                           onClick={handleAddProgress}
                           disabled={progressSaving || !progressText.trim()}
-                          className="rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-black shadow-xs flex items-center gap-1.5 transition"
+                          className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-1 text-xs font-bold shadow-xs flex items-center gap-1 transition"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          {progressSaving ? 'Saving note…' : 'Add Note'}
+                          <Plus className="w-3 h-3" />
+                          {progressSaving ? 'Saving…' : 'Add Note'}
                         </button>
                       </div>
+                    </div>
+
+                    {/* Progress Notes List (inline date and note text) */}
+                    {Array.isArray(selectedProfile.relationship?.factsJson) && selectedProfile.relationship.factsJson.length > 0 ? (
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                        {selectedProfile.relationship.factsJson.map((f: string, idx: number) => {
+                          const match = f.match(/^\[(.*?)\]\s*(.*)$/) || f.match(/^(\d{4}-\d{2}-\d{2})\s*[-—:]\s*(.*)$/);
+                          const datePart = match ? match[1] : null;
+                          const textPart = match ? match[2] : f;
+
+                          return (
+                            <div
+                              key={idx}
+                              className="group p-2 border border-slate-200 bg-white text-xs flex items-center justify-between gap-2 hover:border-indigo-300 transition"
+                            >
+                              <div className="flex-1 leading-normal flex items-baseline gap-2">
+                                {datePart ? (
+                                  <span className="font-mono text-[10px] font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 shrink-0">
+                                    {datePart}
+                                  </span>
+                                ) : (
+                                  <span className="inline-block w-1 h-1 rounded-full bg-indigo-500 shrink-0"></span>
+                                )}
+                                <span className="text-slate-900 font-medium">{textPart}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProgress(idx)}
+                                title="Remove entry"
+                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition-opacity p-0.5 shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-500 italic bg-slate-50 border border-slate-200 p-2 text-center">
+                        No progress notes recorded yet.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Memory Summary & Verified Facts (comes BELOW progress log in single clean box) */}
+                  <div className="border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      Memory Summary
+                    </div>
+                    <div className="text-slate-800 font-normal leading-relaxed">
+                      {selectedProfile.relationship?.summary || 'No conversations recorded yet.'}
+                    </div>
+
+                    {/* Single unified section for context bullets if present */}
+                    {Array.isArray(selectedProfile.relationship?.factsJson) && selectedProfile.relationship.factsJson.some((f: string) => !f.match(/^\[(.*?)\]/) && !f.match(/^(\d{4}-\d{2}-\d{2})/)) && (
+                      <div className="pt-2 border-t border-slate-200 mt-2 space-y-1">
+                        <div className="text-[10px] text-slate-600 font-bold uppercase tracking-wider">
+                          Context Details:
+                        </div>
+                        <ul className="list-disc list-inside space-y-0.5 text-slate-700">
+                          {selectedProfile.relationship.factsJson
+                            .filter((f: string) => !f.match(/^\[(.*?)\]/) && !f.match(/^(\d{4}-\d{2}-\d{2})/))
+                            .map((bullet: string, bIdx: number) => (
+                              <li key={bIdx} className="font-normal text-xs leading-normal">
+                                {bullet}
+                              </li>
+                            ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Next Call Scheduling Box */}
+                <div className="border border-slate-300 bg-white p-4 space-y-3 shadow-xs">
+                  <div className="flex items-center justify-between pb-1 border-b border-slate-200">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                      Next Call
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-500">Date, Time (IST), Zoom Link</span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="font-bold text-slate-700 text-[11px]">Date</label>
+                        <input
+                          type="date"
+                          value={nextCallDate}
+                          onChange={(e) => setNextCallDate(e.target.value)}
+                          className="w-full mt-0.5 border border-slate-300 bg-white px-2 py-1 font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-bold text-slate-700 text-[11px]">Time (IST)</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 09:30 PM IST"
+                          value={nextCallTime}
+                          onChange={(e) => setNextCallTime(e.target.value)}
+                          className="w-full mt-0.5 border border-slate-300 bg-white px-2 py-1 font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="font-bold text-slate-700 text-[11px]">Zoom Link</label>
+                      <input
+                        type="url"
+                        placeholder="https://zoom.us/j/..."
+                        value={nextCallZoom}
+                        onChange={(e) => setNextCallZoom(e.target.value)}
+                        className="w-full mt-0.5 border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-900 text-xs outline-none focus:border-indigo-600"
+                      />
+                    </div>
+
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={handleAddNextCall}
+                        disabled={nextCallSaving}
+                        className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3.5 py-1.5 text-xs font-bold shadow-xs flex items-center gap-1 transition"
+                      >
+                        <Plus className="w-3 h-3" />
+                        {nextCallSaving ? 'Scheduling…' : 'Schedule Next Call'}
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                {/* 3. Event Log & Audit Trail (Collapsible, collapsed by default) */}
-                <div className="rounded-xl border-2 border-slate-300 bg-white overflow-hidden shadow-xs">
+                {/* 4. Event Log & Audit Trail (Collapsible, collapsed by default) */}
+                <div className="border border-slate-300 bg-white overflow-hidden shadow-xs">
                   <button
                     type="button"
                     onClick={() => setShowEventLog(!showEventLog)}
-                    className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 transition-colors"
+                    className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-50 transition-colors"
                   >
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-slate-900">Event Log & Audit Trail</span>
-                      <span className="text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded">
+                      <span className="text-xs font-bold text-slate-900">Event Log & Audit Trail</span>
+                      <span className="text-[10px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5">
                         {selectedProfile.events?.length || 0} events
                       </span>
                     </div>
-                    <ChevronDown className={`w-4 h-4 text-slate-600 transition-transform ${showEventLog ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`w-3.5 h-3.5 text-slate-600 transition-transform ${showEventLog ? 'rotate-180' : ''}`} />
                   </button>
                   {showEventLog && (
-                    <div className="p-4 border-t border-slate-300 space-y-2 max-h-60 overflow-y-auto bg-slate-50">
+                    <div className="p-3 border-t border-slate-200 space-y-1.5 max-h-48 overflow-y-auto bg-slate-50">
                       {selectedProfile.events?.length === 0 ? (
-                        <div className="text-slate-500 text-center py-4 font-bold">No logged events yet.</div>
+                        <div className="text-slate-500 text-center py-2 font-medium">No logged events yet.</div>
                       ) : (
                         selectedProfile.events.map((evt: any) => (
                           <div
                             key={evt.id}
-                            className="p-2.5 rounded-lg border border-slate-200 bg-white text-xs flex items-center justify-between shadow-xs font-medium"
+                            className="p-2 border border-slate-200 bg-white text-xs flex items-center justify-between shadow-xs font-medium"
                           >
                             <div className="truncate pr-2">
                               <span className="font-bold text-indigo-700">{evt.eventType}</span>
@@ -2368,8 +2666,8 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                                 {JSON.stringify(evt.payloadJson)}
                               </span>
                             </div>
-                            <span className="text-slate-400 shrink-0 font-mono text-[10px]">
-                              {new Date(evt.createdAt).toLocaleTimeString()}
+                            <span className="text-[10px] text-slate-400 shrink-0 font-mono">
+                              {evt.createdAt ? new Date(evt.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                             </span>
                           </div>
                         ))
