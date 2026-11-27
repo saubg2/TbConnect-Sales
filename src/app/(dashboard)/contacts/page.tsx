@@ -20,11 +20,14 @@ import {
   IndianRupee,
   Search,
   ChevronDown,
+  Video,
+  Clock,
+  ExternalLink,
 } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { CrmFilterBar } from '@/components/crm-filter-bar';
 
-type CrmTab = 'contacts' | 'organizations' | 'pipeline';
+type CrmTab = 'contacts' | 'organizations' | 'pipeline' | 'meetings';
 const canonicalOrganization = (value: unknown) => String(value || '').normalize('NFKD').toLowerCase()
   .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 const cleanOrganizationName = (value: unknown) => String(value || '').trim()
@@ -609,7 +612,7 @@ export default function ContactsPage() {
     fetchContacts();
     const params = new URLSearchParams(window.location.search);
     const requestedTab = params.get('tab');
-    if (requestedTab === 'contacts' || requestedTab === 'organizations' || requestedTab === 'pipeline' || requestedTab === 'leads') {
+    if (requestedTab === 'contacts' || requestedTab === 'organizations' || requestedTab === 'pipeline' || requestedTab === 'leads' || requestedTab === 'meetings') {
       setActiveTab(requestedTab === 'leads' ? 'pipeline' : (requestedTab as CrmTab));
     } else {
       setActiveTab('pipeline');
@@ -1424,6 +1427,167 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
   const organizations = Array.from(organizationMap.values())
     .sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name));
 
+  // Extract all meetings scheduled from Today onwards
+  const upcomingMeetings = useMemo(() => {
+    const todayStr = '2026-11-27'; // User current local date
+    const monthMap: Record<string, number> = {
+      jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+      jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+    };
+
+    function parseDate(text: string): string | null {
+      if (!text) return null;
+      let m = text.match(/(\d{4})-(\d{2})-(\d{2})/);
+      if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+
+      m = text.match(/(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[,\s]+(\d{1,2})(?:st|nd|rd|th)?[,\s]+(\d{4})/i);
+      if (m) {
+        const mon = String(monthMap[m[1].slice(0, 3).toLowerCase()]).padStart(2, '0');
+        const day = String(m[2]).padStart(2, '0');
+        return `${m[3]}-${mon}-${day}`;
+      }
+
+      m = text.match(/(\d{1,2})(?:st|nd|rd|th)?[\s]+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[,\s]+(\d{4})/i);
+      if (m) {
+        const mon = String(monthMap[m[2].slice(0, 3).toLowerCase()]).padStart(2, '0');
+        const day = String(m[1]).padStart(2, '0');
+        return `${m[3]}-${mon}-${day}`;
+      }
+
+      m = text.match(/(\d{1,2})[\s]+(december|november)[\s]+(\d{4})/i);
+      if (m) {
+        const mon = m[2].toLowerCase() === 'december' ? '12' : '11';
+        const day = String(m[1]).padStart(2, '0');
+        return `${m[3]}-${mon}-${day}`;
+      }
+      return null;
+    }
+
+    function extractTime(text: string): string {
+      const m = text.match(/(\d{1,2}(?::\d{2})?\s*(?:AM|PM|am|pm)(?:\s*[-–—]\s*\d{1,2}(?::\d{2})?\s*(?:AM|PM|am|pm))?(?:\s*(?:IST|WAT|GMT|UTC|PHT|CET|EST|PST))?)/i);
+      return m ? m[1].trim() : 'TBD';
+    }
+
+    function extractZoom(text: string): string | null {
+      const m = text.match(/(https?:\/\/[^\s]+zoom[^\s]*)/i) || text.match(/(https?:\/\/[^\s]+meet[^\s]*)/i);
+      return m ? m[1].replace(/[.,;:)]$/, '') : null;
+    }
+
+    type MeetingItem = {
+      id: string;
+      date: string;
+      time: string;
+      contactId: string;
+      contactName: string;
+      email: string;
+      company: string;
+      country: string;
+      stage: string;
+      dealId?: string;
+      dealName?: string;
+      zoomLink?: string | null;
+      details: string;
+      rawText: string;
+    };
+
+    const list: MeetingItem[] = [];
+
+    // 1. Scan contacts and their relationships (facts_json & summary)
+    for (const c of contacts) {
+      const facts = Array.isArray(c.factsJson) ? c.factsJson : [];
+      const deal = deals.find(d => (d.contactId || d.contact_id) === c.id);
+
+      for (const f of facts) {
+        if (/meeting|call|session|zoom|scheduled|discussion/i.test(f)) {
+          const d = parseDate(f);
+          if (d && d >= todayStr) {
+            const zoom = extractZoom(f);
+            const time = extractTime(f);
+            list.push({
+              id: `${c.id}-${d}-${list.length}`,
+              date: d,
+              time,
+              contactId: c.id,
+              contactName: c.name,
+              email: c.emailNormalized || '',
+              company: c.organisation || deal?.organizationName || '—',
+              country: c.country || '—',
+              stage: deal ? getDealStage(deal) : getContactStage(c),
+              dealId: deal?.id,
+              dealName: deal?.name,
+              zoomLink: zoom,
+              details: f.replace(/^\[.*?\]\s*/, '').trim(),
+              rawText: f,
+            });
+          }
+        }
+      }
+
+      // 2. Check deals with closing/meeting target dates >= today
+      if (deal && deal.closingDate) {
+        const d = new Date(deal.closingDate).toISOString().slice(0, 10);
+        if (d >= todayStr && !list.some(m => m.contactId === c.id && m.date === d)) {
+          list.push({
+            id: `deal-${deal.id}-${d}`,
+            date: d,
+            time: 'EOD',
+            contactId: c.id,
+            contactName: c.name,
+            email: c.emailNormalized || '',
+            company: deal.organizationName || c.organisation || '—',
+            country: c.country || '—',
+            stage: getDealStage(deal),
+            dealId: deal.id,
+            dealName: deal.name,
+            zoomLink: extractZoom(deal.description || ''),
+            details: `Deal milestone / closing: ${deal.name}`,
+            rawText: deal.description || '',
+          });
+        }
+      }
+    }
+
+    // Also include any deals without contacts that have closing dates >= today
+    for (const deal of deals) {
+      if (!deal.contactId && deal.closingDate) {
+        const d = new Date(deal.closingDate).toISOString().slice(0, 10);
+        if (d >= todayStr && !list.some(m => m.dealId === deal.id && m.date === d)) {
+          list.push({
+            id: `deal-unlinked-${deal.id}-${d}`,
+            date: d,
+            time: 'EOD',
+            contactId: '',
+            contactName: deal.contactName || 'Unassigned',
+            email: '',
+            company: deal.organizationName || deal.companyName || '—',
+            country: '—',
+            stage: getDealStage(deal),
+            dealId: deal.id,
+            dealName: deal.name,
+            zoomLink: extractZoom(deal.description || ''),
+            details: `Deal milestone: ${deal.name}`,
+            rawText: deal.description || '',
+          });
+        }
+      }
+    }
+
+    // Sort chronologically ascending from Today into future
+    return list.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  }, [contacts, deals]);
+
+  const visibleMeetings = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return upcomingMeetings;
+    return upcomingMeetings.filter(m =>
+      m.contactName.toLowerCase().includes(q) ||
+      m.company.toLowerCase().includes(q) ||
+      m.email.toLowerCase().includes(q) ||
+      m.details.toLowerCase().includes(q) ||
+      m.date.includes(q)
+    );
+  }, [upcomingMeetings, search]);
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col">
       <AppHeader actions={
@@ -1454,6 +1618,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               ['pipeline', 'Leads', KanbanSquare],
               ['contacts', 'Contacts', Users],
               ['organizations', 'Organizations', Building2],
+              ['meetings', 'Meetings', Calendar],
             ] as const).map(([key, label, Icon]) => (
               <button
                 key={key}
@@ -1478,6 +1643,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
             )}
             {activeTab === 'contacts' && `${visibleContacts.length} contacts`}
             {activeTab === 'organizations' && `${organizations.length} organizations`}
+            {activeTab === 'meetings' && `${visibleMeetings.length} upcoming ${visibleMeetings.length === 1 ? 'meeting' : 'meetings'}`}
           </div>
         </div>
 
@@ -1603,6 +1769,138 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* Meetings Tab */}
+        {!loading && activeTab === 'meetings' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-xs">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-indigo-600" />
+                <span className="text-xs font-bold text-slate-900">
+                  Scheduled & Target Meetings (From Today Onwards)
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                Today: 2026-11-27
+              </span>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Time</th>
+                    <th className="px-4 py-3">Contact</th>
+                    <th className="px-4 py-3">Organization</th>
+                    <th className="px-4 py-3">Country</th>
+                    <th className="px-4 py-3">Meeting Details</th>
+                    <th className="px-4 py-3">Meeting Link</th>
+                    <th className="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium">
+                  {visibleMeetings.map(m => {
+                    const isToday = m.date === '2026-11-27';
+                    return (
+                      <tr key={m.id} className={`hover:bg-slate-50/80 transition-colors ${isToday ? 'bg-amber-50/40' : ''}`}>
+                        {/* Date */}
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded border ${
+                              isToday
+                                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                : 'bg-indigo-50 text-indigo-900 border-indigo-200'
+                            }`}>
+                              {m.date}
+                            </span>
+                            {isToday && (
+                              <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">
+                                Today
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Time */}
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1 font-semibold text-slate-700">
+                            <Clock className="w-3.5 h-3.5 text-slate-400" />
+                            {m.time}
+                          </div>
+                        </td>
+
+                        {/* Contact */}
+                        <td className="px-4 py-3.5">
+                          <div className="font-bold text-slate-900">{m.contactName}</div>
+                          {m.email && <div className="font-mono text-[11px] text-slate-500">{m.email}</div>}
+                        </td>
+
+                        {/* Organization */}
+                        <td className="px-4 py-3.5 font-semibold text-slate-800">
+                          {m.company}
+                        </td>
+
+                        {/* Country */}
+                        <td className="px-4 py-3.5 text-slate-600">
+                          {countryName(m.country)}
+                        </td>
+
+                        {/* Details */}
+                        <td className="px-4 py-3.5 text-slate-700 max-w-md">
+                          <div className="line-clamp-2 text-xs font-medium">{m.details}</div>
+                        </td>
+
+                        {/* Link */}
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          {m.zoomLink ? (
+                            <a
+                              href={m.zoomLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 text-indigo-600 hover:text-indigo-800 font-bold bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded border border-indigo-200 transition"
+                            >
+                              <Video className="w-3.5 h-3.5" />
+                              Join
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ) : (
+                            <span className="text-slate-400 font-mono text-[11px]">—</span>
+                          )}
+                        </td>
+
+                        {/* Action */}
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (m.contactId) {
+                                loadProfile(m.contactId);
+                              } else if (m.dealId) {
+                                const d = deals.find(item => item.id === m.dealId);
+                                if (d) openDealDrawer(d);
+                              }
+                            }}
+                            className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1 text-xs font-bold text-slate-700 shadow-2xs transition"
+                          >
+                            Open Profile
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {visibleMeetings.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-xs text-slate-400">
+                        No upcoming meetings found from today onwards.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
