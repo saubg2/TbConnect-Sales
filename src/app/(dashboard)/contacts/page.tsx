@@ -58,7 +58,7 @@ type OrganizationSummary = {
 const pipelineStages = [
   { key: 'QUALIFICATION', label: 'Qualification', altKeys: ['NEW', 'QUALIFICATION'] },
   { key: 'OUTREACH', label: 'Outreach', altKeys: ['OUTREACH'] },
-  { key: 'NEEDS_ANALYSIS', label: 'Needs Analysis', altKeys: ['NEEDS_ANALYSIS', 'ENGAGED'] },
+  { key: 'NEEDS_ANALYSIS', label: 'Call Scheduled (Needs Analysis)', altKeys: ['NEEDS_ANALYSIS', 'ENGAGED'] },
   { key: 'FIRST_CALL', label: 'First Call', altKeys: ['FIRST_CALL', 'DEMO_DONE'] },
   { key: 'OBJECTIONS_HANDLED', label: 'Objections Handled', altKeys: ['OBJECTIONS_HANDLED', 'PROPOSAL_PRICE_QUOTE'] },
   { key: 'PROPOSAL', label: 'Proposal', altKeys: ['PROPOSAL', 'NEGOTIATION_REVIEW', 'NEGOTIATING'] },
@@ -447,6 +447,11 @@ export default function ContactsPage() {
   const [contactDealForm, setContactDealForm] = useState<Record<string, string>>({});
   const [contactDealSaving, setContactDealSaving] = useState(false);
   const [contactDealSuccess, setContactDealSuccess] = useState(false);
+
+  // Relationship Progress state
+  const [progressDate, setProgressDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [progressText, setProgressText] = useState('');
+  const [progressSaving, setProgressSaving] = useState(false);
 
   const fetchContacts = async () => {
     setLoading(true);
@@ -917,6 +922,60 @@ export default function ContactsPage() {
     }
   };
 
+  const handleAddProgress = async () => {
+    if (!selectedProfile?.contact?.id || !progressText.trim()) return;
+    setProgressSaving(true);
+    try {
+      const res = await fetch(`/api/contacts/${selectedProfile.contact.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: 'ws_default',
+          addProgress: {
+            date: progressDate || new Date().toISOString().slice(0, 10),
+            text: progressText.trim(),
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to add progress');
+      if (data.relationship) {
+        setSelectedProfile((prev: any) => ({
+          ...prev,
+          relationship: data.relationship,
+        }));
+      }
+      setProgressText('');
+    } catch (err: any) {
+      alert(`Error adding progress: ${err.message}`);
+    } finally {
+      setProgressSaving(false);
+    }
+  };
+
+  const handleDeleteProgress = async (idx: number) => {
+    if (!selectedProfile?.contact?.id) return;
+    try {
+      const res = await fetch(`/api/contacts/${selectedProfile.contact.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: 'ws_default',
+          deleteProgressIndex: idx,
+        }),
+      });
+      const data = await res.json();
+      if (data.relationship) {
+        setSelectedProfile((prev: any) => ({
+          ...prev,
+          relationship: data.relationship,
+        }));
+      }
+    } catch (err: any) {
+      console.error('Failed to delete progress:', err);
+    }
+  };
+
   const handleSaveDealEdit = async () => {
     if (!selectedDeal) return;
     setDealSaving(true);
@@ -1292,25 +1351,25 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                       setDragOverStage(null);
                     }}
                     onDrop={(e) => handleDrop(e, stage.key)}
-                    className={`flex flex-col rounded-xl border bg-slate-100/70 p-2.5 transition-all min-h-[calc(100vh-220px)] ${
+                    className={`flex flex-col rounded-xl border bg-slate-200/60 p-2.5 transition-all min-h-[calc(100vh-220px)] shadow-xs ${
                       isOver
-                        ? 'border-indigo-500 bg-indigo-50/80 ring-2 ring-indigo-400 shadow-md'
-                        : 'border-slate-200 shadow-sm'
+                        ? 'border-indigo-600 bg-indigo-50/90 ring-2 ring-indigo-500 shadow-md'
+                        : 'border-slate-300'
                     }`}
                   >
                     {/* Stage Header */}
-                    <header className="flex items-start justify-between pb-2 mb-2 border-b border-slate-200">
+                    <header className="flex items-start justify-between pb-2 mb-2 border-b border-slate-300">
                       <div>
-                        <div className="text-xs font-black text-slate-800">{stage.label}</div>
-                        <div className="mt-0.5 text-[10px] font-bold text-slate-500 flex items-center gap-1.5">
+                        <div className="text-xs font-black text-slate-900">{stage.label}</div>
+                        <div className="mt-0.5 text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
                           <span>{stageDeals.length} {stageDeals.length === 1 ? 'deal' : 'deals'}</span>
                           {stageTotalAmount > 0 && (
-                            <span className="text-emerald-700 font-extrabold">
+                            <span className="text-emerald-900 font-black bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded text-[10px]">
                               · ₹{stageTotalAmount.toLocaleString('en-IN')}
                             </span>
                           )}
                           {stageContacts.length > 0 && (
-                            <span className="text-slate-400 font-medium">
+                            <span className="text-slate-600 font-bold">
                               ({stageContacts.length} contacts)
                             </span>
                           )}
@@ -1319,9 +1378,9 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                       <button
                         onClick={() => openAddModalWithStage(stage.key)}
                         title={`Add deal to ${stage.label}`}
-                        className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-slate-800 hover:shadow-sm transition"
+                        className="rounded-md p-1 text-slate-600 hover:bg-white hover:text-slate-950 hover:shadow-xs transition"
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        <Plus className="h-4 w-4" />
                       </button>
                     </header>
 
@@ -1350,32 +1409,32 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                               setDragOverStage(null);
                             }}
                             onClick={() => openDealDrawer(deal)}
-                            className={`group relative cursor-grab active:cursor-grabbing rounded-lg border border-slate-300 bg-white p-2.5 shadow-sm hover:shadow-md hover:border-indigo-400 transition-all ${
-                              isDragging ? 'opacity-30 scale-95 border-dashed border-indigo-500 ring-2 ring-indigo-300' : ''
+                            className={`group relative cursor-grab active:cursor-grabbing rounded-lg border-2 border-slate-300 bg-white p-2.5 shadow-xs hover:shadow-md hover:border-indigo-600 transition-all ${
+                              isDragging ? 'opacity-30 scale-95 border-dashed border-indigo-600 ring-2 ring-indigo-400' : ''
                             }`}
                           >
                             <div className="flex items-start justify-between gap-1.5">
-                              <div className="font-black text-xs text-slate-900 group-hover:text-indigo-600 transition-colors line-clamp-2">
+                              <div className="font-black text-xs text-slate-950 group-hover:text-indigo-600 transition-colors line-clamp-2">
                                 {deal.name}
                               </div>
                               {deal.amount ? (
-                                <span className="shrink-0 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
+                                <span className="shrink-0 rounded bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 text-[10px] font-black text-emerald-900">
                                   ₹{Number(deal.amount).toLocaleString('en-IN')}
                                 </span>
                               ) : null}
                             </div>
 
                             {(companyName || contactName) && (
-                              <div className="mt-2 space-y-0.5 border-t border-slate-100 pt-1.5 text-[11px]">
+                              <div className="mt-2 space-y-1 border-t border-slate-200 pt-1.5 text-[11px]">
                                 {companyName && (
-                                  <div className="flex items-center gap-1.5 font-semibold text-slate-700 truncate">
-                                    <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <div className="flex items-center gap-1.5 font-bold text-slate-900 truncate">
+                                    <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                                     <span className="truncate">{companyName}</span>
                                   </div>
                                 )}
                                 {contactName && (
-                                  <div className="flex items-center gap-1.5 text-slate-600 truncate">
-                                    <Users className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <div className="flex items-center gap-1.5 font-semibold text-slate-800 truncate">
+                                    <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                                     <span className="truncate">{contactName}</span>
                                   </div>
                                 )}
@@ -1383,14 +1442,14 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                             )}
 
                             {deal.closingDate && (
-                              <div className="mt-2 flex items-center gap-1 text-[10px] font-medium text-slate-500">
-                                <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                              <div className="mt-2 flex items-center gap-1 text-[10px] font-bold text-slate-700">
+                                <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                                 <span>{new Date(deal.closingDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                               </div>
                             )}
 
                             {deal.description && (
-                              <div className="mt-1.5 line-clamp-2 text-[10px] text-slate-500 italic bg-slate-50 p-1.5 rounded border border-slate-100">
+                              <div className="mt-1.5 line-clamp-2 text-[10px] text-slate-800 font-medium bg-slate-100 p-1.5 rounded border border-slate-300">
                                 {deal.description}
                               </div>
                             )}
@@ -1402,7 +1461,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                       {stageContacts.length > 0 && (
                         <div className="pt-2">
                           {stageDeals.length > 0 && (
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 px-0.5">
+                            <div className="text-[10px] font-black uppercase tracking-wider text-slate-700 mb-1.5 px-0.5">
                               Contacts ({stageContacts.length})
                             </div>
                           )}
@@ -1425,19 +1484,19 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                                     setDragOverStage(null);
                                   }}
                                   onClick={() => loadProfile(contact.id)}
-                                  className={`cursor-grab active:cursor-grabbing rounded-lg border border-slate-200 bg-white/90 p-2 text-left hover:border-slate-300 hover:bg-white shadow-xs transition ${
-                                    isDragging ? 'opacity-30 border-dashed border-indigo-400' : ''
+                                  className={`cursor-grab active:cursor-grabbing rounded-lg border-2 border-slate-300 bg-white p-2.5 text-left hover:border-indigo-500 hover:shadow-xs shadow-2xs transition ${
+                                    isDragging ? 'opacity-30 border-dashed border-indigo-500' : ''
                                   }`}
                                 >
-                                  <div className="truncate text-xs font-bold text-slate-900">
+                                  <div className="truncate text-xs font-black text-slate-950">
                                     {contact.name}
                                   </div>
                                   {contact.organisation && (
-                                    <div className="truncate text-[10px] font-medium text-slate-500">
+                                    <div className="truncate text-[11px] font-bold text-slate-800 mt-0.5">
                                       {contact.organisation}
                                     </div>
                                   )}
-                                  <div className="truncate font-mono text-[9px] text-slate-400">
+                                  <div className="truncate font-mono text-[10px] text-slate-600 font-medium mt-0.5">
                                     {contact.emailNormalized}
                                   </div>
                                 </div>
@@ -1449,7 +1508,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
                       {/* Empty Stage State */}
                       {stageDeals.length === 0 && stageContacts.length === 0 && (
-                        <div className="rounded-lg border-2 border-dashed border-slate-200 py-12 text-center text-[11px] font-bold text-slate-400">
+                        <div className="rounded-lg border-2 border-dashed border-slate-300 bg-white/40 py-12 text-center text-xs font-black text-slate-600">
                           Drop deal or lead here
                         </div>
                       )}
@@ -1563,7 +1622,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                     <option value="">Choose a stage</option>
                     <option value="QUALIFICATION">Qualification</option>
                     <option value="OUTREACH">Outreach</option>
-                    <option value="NEEDS_ANALYSIS">Needs Analysis</option>
+                    <option value="NEEDS_ANALYSIS">Call Scheduled (Needs Analysis)</option>
                     <option value="FIRST_CALL">First Call</option>
                     <option value="OBJECTIONS_HANDLED">Objections Handled</option>
                     <option value="PROPOSAL">Proposal</option>
@@ -1737,7 +1796,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                 >
                   <option value="QUALIFICATION">Qualification</option>
                   <option value="OUTREACH">Outreach</option>
-                  <option value="NEEDS_ANALYSIS">Needs Analysis</option>
+                  <option value="NEEDS_ANALYSIS">Call Scheduled (Needs Analysis)</option>
                   <option value="FIRST_CALL">First Call</option>
                   <option value="OBJECTIONS_HANDLED">Objections Handled</option>
                   <option value="PROPOSAL">Proposal</option>
@@ -1942,46 +2001,46 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
             </div>
 
             {profileLoading || !selectedProfile ? (
-              <div className="py-16 text-center text-sm text-slate-500 font-bold">Loading profile...</div>
+              <div className="py-16 text-center text-sm text-slate-700 font-bold">Loading profile...</div>
             ) : (
               <div className="space-y-6 text-sm">
                 {/* 1. Compact Deal Box */}
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-3.5">
+                <div className="rounded-2xl border-2 border-slate-300 bg-white p-5 space-y-4 shadow-sm">
                   <div className="flex items-start justify-between">
                     <div>
-                      <div className="text-[10px] font-black uppercase tracking-wider text-indigo-600">Commercial Deal & Lead</div>
-                      <div className="text-base font-black text-slate-900 mt-0.5">{selectedProfile.contact.name}</div>
-                      <div className="text-slate-500 font-mono text-[11px]">{selectedProfile.contact.emailNormalized}</div>
+                      <div className="text-[11px] font-black uppercase tracking-wider text-indigo-700">Commercial Deal & Lead</div>
+                      <div className="text-lg font-black text-slate-900 mt-0.5">{selectedProfile.contact.name}</div>
+                      <div className="text-slate-700 font-mono text-xs font-semibold">{selectedProfile.contact.emailNormalized}</div>
                     </div>
                     <div className="flex items-center gap-2">
                       {selectedProfile.contact.isSuppressed ? (
-                        <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-300">
                           Suppressed
                         </span>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300">
                           Eligible
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-slate-200 text-xs">
+                  <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-300 text-xs">
                     {/* Deal Name */}
                     <div className="col-span-2">
-                      <label className="font-bold text-slate-700 text-[11px]">Deal Name *</label>
+                      <label className="font-black text-slate-800 text-xs">Deal Name *</label>
                       <input
                         type="text"
                         value={contactDealForm.name || ''}
                         onChange={(e) => setContactDealForm(f => ({ ...f, name: e.target.value }))}
                         placeholder="e.g. Ani Herna Sari + Rekat Peduli Indonesia Foundation"
-                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
                       />
                     </div>
 
                     {/* Company Name */}
                     <div>
-                      <label className="font-bold text-slate-700 text-[11px]">Company Name</label>
+                      <label className="font-black text-slate-800 text-xs">Company Name</label>
                       <SearchableCompanySelect
                         organizations={allOrganizations}
                         value={contactDealForm.companyName || ''}
@@ -2003,15 +2062,15 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
                     {/* Stage */}
                     <div>
-                      <label className="font-bold text-slate-700 text-[11px]">Stage</label>
+                      <label className="font-black text-slate-800 text-xs">Stage</label>
                       <select
                         value={contactDealForm.stage || 'FIRST_CALL'}
                         onChange={(e) => setContactDealForm(f => ({ ...f, stage: e.target.value }))}
-                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
                       >
                         <option value="QUALIFICATION">Qualification</option>
                         <option value="OUTREACH">Outreach</option>
-                        <option value="NEEDS_ANALYSIS">Needs Analysis</option>
+                        <option value="NEEDS_ANALYSIS">Call Scheduled (Needs Analysis)</option>
                         <option value="FIRST_CALL">First Call</option>
                         <option value="OBJECTIONS_HANDLED">Objections Handled</option>
                         <option value="PROPOSAL">Proposal</option>
@@ -2022,9 +2081,9 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
                     {/* Amount */}
                     <div>
-                      <label className="font-bold text-slate-700 text-[11px]">Amount</label>
+                      <label className="font-black text-slate-800 text-xs">Amount</label>
                       <div className="relative mt-1 flex items-center">
-                        <span className="absolute left-2.5 font-bold text-slate-500 text-xs">₹</span>
+                        <span className="absolute left-2.5 font-bold text-slate-600 text-xs">₹</span>
                         <input
                           type="number"
                           min="0"
@@ -2032,50 +2091,50 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                           placeholder="0"
                           value={contactDealForm.amount || ''}
                           onChange={(e) => setContactDealForm(f => ({ ...f, amount: e.target.value }))}
-                          className="w-full pl-6 pr-3 py-1.5 rounded-md border border-slate-300 bg-white font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                          className="w-full pl-6 pr-3 py-1.5 rounded-md border-2 border-slate-300 bg-white font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
                         />
                       </div>
                     </div>
 
                     {/* Closing Date */}
                     <div>
-                      <label className="font-bold text-slate-700 text-[11px]">Closing Date</label>
+                      <label className="font-black text-slate-800 text-xs">Closing Date</label>
                       <input
                         type="date"
                         value={contactDealForm.closingDate || ''}
                         onChange={(e) => setContactDealForm(f => ({ ...f, closingDate: e.target.value }))}
-                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
                       />
                     </div>
 
                     {/* Description */}
                     <div className="col-span-2">
-                      <label className="font-bold text-slate-700 text-[11px]">Description</label>
+                      <label className="font-black text-slate-800 text-xs">Description</label>
                       <textarea
                         rows={2}
                         placeholder="Deal notes or requirements..."
                         value={contactDealForm.description || ''}
                         onChange={(e) => setContactDealForm(f => ({ ...f, description: e.target.value }))}
-                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        className="w-full mt-1 rounded-md border-2 border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
                       />
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2.5 border-t border-slate-200">
-                    <div className="text-[11px] text-slate-500">
-                      Country: <span className="font-bold text-slate-700">{countryName(selectedProfile.contact.country) || 'Unknown'}</span>
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-300">
+                    <div className="text-xs text-slate-700 font-medium">
+                      Country: <span className="font-black text-slate-900">{countryName(selectedProfile.contact.country) || 'Unknown'}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       {contactDealSuccess && (
-                        <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Saved!
+                        <span className="text-xs font-black text-emerald-800 flex items-center gap-1">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Saved!
                         </span>
                       )}
                       <button
                         type="button"
                         onClick={handleSaveContactDeal}
                         disabled={contactDealSaving || !contactDealForm.name?.trim()}
-                        className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-40"
+                        className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-black text-white shadow-xs transition disabled:opacity-40"
                       >
                         {contactDealSaving ? 'Saving…' : contactDealForm.id ? 'Save Deal' : 'Create Deal'}
                       </button>
@@ -2084,50 +2143,138 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                 </div>
 
                 {/* 2. Relationship State */}
-                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="p-5 rounded-2xl border-2 border-slate-300 bg-white space-y-4 shadow-sm">
                   <div className="flex items-center justify-between">
-                    <span className="font-black text-slate-900">Relationship Context</span>
-                    <span className="px-3 py-1 rounded-md text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-300">
-                      Stage: {selectedProfile.relationship?.stage || 'NEW'}
+                    <span className="font-black text-slate-900 text-sm">Relationship Context</span>
+                    <span className="px-3 py-1 rounded-md text-xs font-black bg-indigo-100 text-indigo-900 border border-indigo-300">
+                      Stage: {pipelineStages.find(s => s.key === selectedProfile.relationship?.stage || s.altKeys?.includes(selectedProfile.relationship?.stage))?.label || selectedProfile.relationship?.stage || 'NEW'}
                     </span>
                   </div>
 
-                  <div className="text-slate-900 bg-white p-3 rounded-xl border border-slate-300 leading-relaxed">
-                    <div className="text-xs text-slate-500 font-bold uppercase tracking-wider mb-1">Memory Summary:</div>
-                    <div>
+                  <div className="text-slate-900 bg-slate-50 p-3.5 rounded-xl border border-slate-300 leading-relaxed text-xs">
+                    <div className="text-[11px] text-slate-700 font-black uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      Memory Summary:
+                    </div>
+                    <div className="text-slate-800 font-medium">
                       {selectedProfile.relationship?.summary || 'No conversations recorded yet.'}
                     </div>
                   </div>
 
-                  {selectedProfile.relationship?.factsJson?.length > 0 && (
-                    <div>
-                      <div className="text-xs font-bold text-slate-700 uppercase mb-1">Verified Facts:</div>
-                      <ul className="list-disc list-inside space-y-1 text-slate-800 text-xs font-medium">
-                        {selectedProfile.relationship.factsJson.map((f: string, idx: number) => (
-                          <li key={idx}>{f}</li>
-                        ))}
-                      </ul>
+                  {/* Relationship Progress & Updates */}
+                  <div className="space-y-2.5 pt-1 border-t border-slate-200">
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-slate-600" />
+                        Progress & Verified Facts
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded">
+                        {selectedProfile.relationship?.factsJson?.length || 0} entries
+                      </span>
                     </div>
-                  )}
+
+                    {selectedProfile.relationship?.factsJson?.length > 0 ? (
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                        {selectedProfile.relationship.factsJson.map((f: string, idx: number) => {
+                          const match = f.match(/^\[(.*?)\]\s*(.*)$/) || f.match(/^(\d{4}-\d{2}-\d{2})\s*[-—:]\s*(.*)$/);
+                          const datePart = match ? match[1] : null;
+                          const textPart = match ? match[2] : f;
+
+                          return (
+                            <div
+                              key={idx}
+                              className="group p-2.5 rounded-lg border border-slate-300 bg-slate-50 text-xs flex items-start justify-between gap-2 shadow-2xs hover:border-slate-400 transition"
+                            >
+                              <div className="flex-1 leading-snug">
+                                {datePart ? (
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-black font-mono text-[10px] border border-indigo-200">
+                                      {datePart}
+                                    </span>
+                                  </div>
+                                ) : null}
+                                <div className="text-slate-900 font-semibold">{textPart}</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProgress(idx)}
+                                title="Remove entry"
+                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition-opacity p-0.5 shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 italic bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-center">
+                        No progress recorded yet. Log the latest update below.
+                      </div>
+                    )}
+
+                    {/* Add Progress Input Form */}
+                    <div className="p-3 rounded-xl border-2 border-indigo-200 bg-indigo-50/50 space-y-2 mt-2">
+                      <div className="text-[11px] font-black text-indigo-950 uppercase tracking-wider">
+                        Log Progress with Date
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="col-span-1">
+                          <input
+                            type="date"
+                            value={progressDate}
+                            onChange={(e) => setProgressDate(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-900 font-bold text-xs shadow-2xs outline-none focus:border-indigo-600"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <input
+                            type="text"
+                            placeholder="e.g. requested for X y Z..."
+                            value={progressText}
+                            onChange={(e) => setProgressText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddProgress();
+                              }
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-900 font-medium text-xs shadow-2xs outline-none focus:border-indigo-600"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          onClick={handleAddProgress}
+                          disabled={progressSaving || !progressText.trim()}
+                          className="rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold shadow-xs flex items-center gap-1.5 transition"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          {progressSaving ? 'Saving…' : 'Add Progress'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* 3. Event Log & Audit Trail (Collapsible, collapsed by default) */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+                <div className="rounded-xl border-2 border-slate-300 bg-white overflow-hidden shadow-xs">
                   <button
                     type="button"
                     onClick={() => setShowEventLog(!showEventLog)}
-                    className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-100/70 transition-colors"
+                    className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 transition-colors"
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-black text-slate-900">Event Log & Audit Trail</span>
-                      <span className="text-[10px] font-bold text-slate-500 bg-white border border-slate-200 px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded">
                         {selectedProfile.events?.length || 0} events
                       </span>
                     </div>
-                    <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${showEventLog ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`w-4 h-4 text-slate-600 transition-transform ${showEventLog ? 'rotate-180' : ''}`} />
                   </button>
                   {showEventLog && (
-                    <div className="p-4 border-t border-slate-200 space-y-2 max-h-60 overflow-y-auto">
+                    <div className="p-4 border-t border-slate-300 space-y-2 max-h-60 overflow-y-auto bg-slate-50">
                       {selectedProfile.events?.length === 0 ? (
                         <div className="text-slate-500 text-center py-4 font-bold">No logged events yet.</div>
                       ) : (

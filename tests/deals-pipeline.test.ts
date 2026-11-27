@@ -8,7 +8,7 @@ import { PATCH as updateDeal, DELETE as deleteDeal, GET as getDeal } from '@/app
 const pipelineStages = [
   { key: 'QUALIFICATION', label: 'Qualification', altKeys: ['NEW', 'QUALIFICATION'] },
   { key: 'OUTREACH', label: 'Outreach', altKeys: ['OUTREACH'] },
-  { key: 'NEEDS_ANALYSIS', label: 'Needs Analysis', altKeys: ['NEEDS_ANALYSIS', 'ENGAGED'] },
+  { key: 'NEEDS_ANALYSIS', label: 'Call Scheduled (Needs Analysis)', altKeys: ['NEEDS_ANALYSIS', 'ENGAGED'] },
   { key: 'FIRST_CALL', label: 'First Call', altKeys: ['FIRST_CALL', 'DEMO_DONE'] },
   { key: 'OBJECTIONS_HANDLED', label: 'Objections Handled', altKeys: ['OBJECTIONS_HANDLED', 'PROPOSAL_PRICE_QUOTE'] },
   { key: 'PROPOSAL', label: 'Proposal', altKeys: ['PROPOSAL', 'NEGOTIATION_REVIEW', 'NEGOTIATING'] },
