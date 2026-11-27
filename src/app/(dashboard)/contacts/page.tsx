@@ -585,9 +585,34 @@ export default function ContactsPage() {
 
   // Next Call scheduling state
   const [nextCallDate, setNextCallDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [nextCallTime, setNextCallTime] = useState('09:30 PM');
+  const [nextCallTime, setNextCallTime] = useState('09:30 PM IST');
   const [nextCallZoom, setNextCallZoom] = useState('');
   const [nextCallSaving, setNextCallSaving] = useState(false);
+
+  // User-created meetings state
+  const [meetingsList, setMeetingsList] = useState<any[]>([]);
+  const [showAddMeetingModal, setShowAddMeetingModal] = useState(false);
+  const [newMeetingForm, setNewMeetingForm] = useState({
+    title: '',
+    contactId: '',
+    meetingDate: new Date().toISOString().slice(0, 10),
+    meetingTime: '09:30 PM IST',
+    zoomLink: '',
+    agenda: '',
+  });
+  const [savingMeeting, setSavingMeeting] = useState(false);
+
+  const fetchMeetings = async () => {
+    try {
+      const res = await fetch('/api/meetings?workspaceId=ws_default&fromDate=2026-11-27');
+      const data = await res.json();
+      if (data && data.meetings) {
+        setMeetingsList(data.meetings);
+      }
+    } catch (e) {
+      console.error('Failed to load meetings:', e);
+    }
+  };
 
   const fetchContacts = async () => {
     setLoading(true);
@@ -610,6 +635,7 @@ export default function ContactsPage() {
 
   useEffect(() => {
     fetchContacts();
+    fetchMeetings();
     const params = new URLSearchParams(window.location.search);
     const requestedTab = params.get('tab');
     if (requestedTab === 'contacts' || requestedTab === 'organizations' || requestedTab === 'pipeline' || requestedTab === 'leads' || requestedTab === 'meetings') {
@@ -1245,11 +1271,95 @@ export default function ContactsPage() {
           },
         }));
       }
+      // Also insert into meetings table
+      await fetch('/api/meetings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: 'ws_default',
+          contactId: selectedProfile?.contact?.id || null,
+          dealId: contactDealForm.id || null,
+          title: `Call with ${selectedProfile?.contact?.name || contactDealForm.name || 'Contact'}`,
+          meetingDate: date,
+          meetingTime: time,
+          zoomLink: zoom || null,
+          agenda: text,
+        }),
+      });
+      await fetchMeetings();
       setNextCallZoom('');
     } catch (err: any) {
       alert(`Error scheduling next call: ${err.message}`);
     } finally {
       setNextCallSaving(false);
+    }
+  };
+
+  const handleCreateMeeting = async () => {
+    if (!newMeetingForm.meetingDate) {
+      alert('Please select a meeting date.');
+      return;
+    }
+    setSavingMeeting(true);
+    try {
+      const selectedC = contacts.find(c => c.id === newMeetingForm.contactId);
+      const res = await fetch('/api/meetings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: 'ws_default',
+          contactId: newMeetingForm.contactId || null,
+          title: newMeetingForm.title.trim() || (selectedC ? `Meeting with ${selectedC.name}` : 'Scheduled Meeting'),
+          meetingDate: newMeetingForm.meetingDate,
+          meetingTime: newMeetingForm.meetingTime || '09:30 PM IST',
+          zoomLink: newMeetingForm.zoomLink || null,
+          agenda: newMeetingForm.agenda || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to create meeting');
+
+      // Also record into relationship progress notes if contact selected
+      if (newMeetingForm.contactId) {
+        const noteText = `Meeting scheduled: ${newMeetingForm.meetingDate} at ${newMeetingForm.meetingTime}${newMeetingForm.zoomLink ? ` | Zoom: ${newMeetingForm.zoomLink}` : ''}${newMeetingForm.agenda ? ` | Agenda: ${newMeetingForm.agenda}` : ''}`;
+        await fetch(`/api/contacts/${newMeetingForm.contactId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            addProgress: { date: newMeetingForm.meetingDate, text: noteText },
+          }),
+        });
+      }
+
+      setShowAddMeetingModal(false);
+      setNewMeetingForm({
+        title: '',
+        contactId: '',
+        meetingDate: new Date().toISOString().slice(0, 10),
+        meetingTime: '09:30 PM IST',
+        zoomLink: '',
+        agenda: '',
+      });
+      await fetchMeetings();
+      await fetchContacts();
+    } catch (e: any) {
+      alert(`Error saving meeting: ${e.message}`);
+    } finally {
+      setSavingMeeting(false);
+    }
+  };
+
+  const handleDeleteMeeting = async (meetingId: string) => {
+    if (!confirm('Are you sure you want to remove this meeting?')) return;
+    try {
+      const res = await fetch(`/api/meetings/${meetingId}?workspaceId=ws_default`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Failed to delete meeting');
+      setMeetingsList(current => current.filter(m => m.id !== meetingId));
+    } catch (e: any) {
+      alert(`Error deleting meeting: ${e.message}`);
     }
   };
 
@@ -1427,123 +1537,24 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
   const organizations = Array.from(organizationMap.values())
     .sort((a, b) => b.contacts - a.contacts || a.name.localeCompare(b.name));
 
-  // Extract all meetings scheduled from Today onwards
-  const upcomingMeetings = useMemo(() => {
-    const todayStr = '2026-11-27'; // User current local date
-    const monthMap: Record<string, number> = {
-      jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
-      jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
-    };
-
-    function parseDate(text: string): string | null {
-      if (!text) return null;
-      let m = text.match(/(\d{4})-(\d{2})-(\d{2})/);
-      if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-
-      m = text.match(/(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[,\s]+(\d{1,2})(?:st|nd|rd|th)?[,\s]+(\d{4})/i);
-      if (m) {
-        const mon = String(monthMap[m[1].slice(0, 3).toLowerCase()]).padStart(2, '0');
-        const day = String(m[2]).padStart(2, '0');
-        return `${m[3]}-${mon}-${day}`;
-      }
-
-      m = text.match(/(\d{1,2})(?:st|nd|rd|th)?[\s]+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[,\s]+(\d{4})/i);
-      if (m) {
-        const mon = String(monthMap[m[2].slice(0, 3).toLowerCase()]).padStart(2, '0');
-        const day = String(m[1]).padStart(2, '0');
-        return `${m[3]}-${mon}-${day}`;
-      }
-
-      m = text.match(/(\d{1,2})[\s]+(december|november)[\s]+(\d{4})/i);
-      if (m) {
-        const mon = m[2].toLowerCase() === 'december' ? '12' : '11';
-        const day = String(m[1]).padStart(2, '0');
-        return `${m[3]}-${mon}-${day}`;
-      }
-      return null;
-    }
-
-    function extractTime(text: string): string {
-      const m = text.match(/(\d{1,2}(?::\d{2})?\s*(?:AM|PM|am|pm)(?:\s*[-–—]\s*\d{1,2}(?::\d{2})?\s*(?:AM|PM|am|pm))?(?:\s*(?:IST|WAT|GMT|UTC|PHT|CET|EST|PST))?)/i);
-      return m ? m[1].trim() : 'TBD';
-    }
-
-    function extractZoom(text: string): string | null {
-      const m = text.match(/(https?:\/\/[^\s]+zoom[^\s]*)/i) || text.match(/(https?:\/\/[^\s]+meet[^\s]*)/i);
-      return m ? m[1].replace(/[.,;:)]$/, '') : null;
-    }
-
-    type MeetingItem = {
-      id: string;
-      date: string;
-      time: string;
-      contactId: string;
-      contactName: string;
-      email: string;
-      company: string;
-      country: string;
-      stage: string;
-      dealId?: string;
-      dealName?: string;
-      zoomLink?: string | null;
-      details: string;
-      rawText: string;
-    };
-
-    const list: MeetingItem[] = [];
-
-    // 1. Scan contacts and their relationships (facts_json)
-    for (const c of contacts) {
-      let facts: string[] = [];
-      if (Array.isArray(c.factsJson)) {
-        facts = c.factsJson;
-      } else if (typeof c.factsJson === 'string') {
-        try { facts = JSON.parse(c.factsJson); } catch (e) { facts = []; }
-      }
-      const deal = deals.find(d => (d.contactId || d.contact_id) === c.id);
-
-      for (const f of facts) {
-        if (/meeting|call|session|zoom|scheduled|discussion/i.test(f)) {
-          const d = parseDate(f);
-          if (d && d >= todayStr) {
-            const zoom = extractZoom(f);
-            const time = extractTime(f);
-            list.push({
-              id: `${c.id}-${d}-${list.length}`,
-              date: d,
-              time,
-              contactId: c.id,
-              contactName: c.name,
-              email: c.emailNormalized || '',
-              company: c.organisation || deal?.organizationName || '—',
-              country: c.country || '—',
-              stage: deal ? getDealStage(deal) : getContactStage(c),
-              dealId: deal?.id,
-              dealName: deal?.name,
-              zoomLink: zoom,
-              details: f.replace(/^\[.*?\]\s*/, '').trim(),
-              rawText: f,
-            });
-          }
-        }
-      }
-    }
-
-    // Sort chronologically ascending from Today into future
-    return list.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-  }, [contacts, deals]);
-
+  // Active meetings explicitly created/scheduled by user
   const visibleMeetings = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return upcomingMeetings;
-    return upcomingMeetings.filter(m =>
-      m.contactName.toLowerCase().includes(q) ||
-      m.company.toLowerCase().includes(q) ||
-      m.email.toLowerCase().includes(q) ||
-      m.details.toLowerCase().includes(q) ||
-      m.date.includes(q)
+    const sorted = [...meetingsList].sort((a, b) => {
+      const dComp = String(a.meetingDate).localeCompare(String(b.meetingDate));
+      if (dComp !== 0) return dComp;
+      return String(a.meetingTime || '').localeCompare(String(b.meetingTime || ''));
+    });
+    if (!q) return sorted;
+    return sorted.filter(m =>
+      (m.title && m.title.toLowerCase().includes(q)) ||
+      (m.contactName && m.contactName.toLowerCase().includes(q)) ||
+      (m.contactOrganisation && m.contactOrganisation.toLowerCase().includes(q)) ||
+      (m.contactEmail && m.contactEmail.toLowerCase().includes(q)) ||
+      (m.agenda && m.agenda.toLowerCase().includes(q)) ||
+      (m.meetingDate && m.meetingDate.includes(q))
     );
-  }, [upcomingMeetings, search]);
+  }, [meetingsList, search]);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col">
@@ -1736,12 +1747,21 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-indigo-600" />
                 <span className="text-xs font-bold text-slate-900">
-                  Scheduled & Target Meetings (From Today Onwards)
+                  Scheduled Meetings (From Today Onwards)
+                </span>
+                <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+                  {visibleMeetings.length} {visibleMeetings.length === 1 ? 'meeting' : 'meetings'}
                 </span>
               </div>
-              <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 rounded-full">
-                Today: 2026-11-27
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddMeetingModal(true)}
+                  className="flex items-center gap-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Schedule Meeting
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -1753,14 +1773,14 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                     <th className="px-4 py-3">Contact</th>
                     <th className="px-4 py-3">Organization</th>
                     <th className="px-4 py-3">Country</th>
-                    <th className="px-4 py-3">Meeting Details</th>
+                    <th className="px-4 py-3">Title / Agenda</th>
                     <th className="px-4 py-3">Meeting Link</th>
                     <th className="px-4 py-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {visibleMeetings.map(m => {
-                    const isToday = m.date === '2026-11-27';
+                    const isToday = m.meetingDate === '2026-11-27';
                     return (
                       <tr key={m.id} className={`hover:bg-slate-50/80 transition-colors ${isToday ? 'bg-amber-50/40' : ''}`}>
                         {/* Date */}
@@ -1771,7 +1791,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                                 ? 'bg-amber-100 text-amber-900 border-amber-300'
                                 : 'bg-indigo-50 text-indigo-900 border-indigo-200'
                             }`}>
-                              {m.date}
+                              {m.meetingDate}
                             </span>
                             {isToday && (
                               <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">
@@ -1785,29 +1805,30 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                         <td className="px-4 py-3.5 whitespace-nowrap">
                           <div className="flex items-center gap-1 font-semibold text-slate-700">
                             <Clock className="w-3.5 h-3.5 text-slate-400" />
-                            {m.time}
+                            {m.meetingTime}
                           </div>
                         </td>
 
                         {/* Contact */}
                         <td className="px-4 py-3.5">
-                          <div className="font-bold text-slate-900">{m.contactName}</div>
-                          {m.email && <div className="font-mono text-[11px] text-slate-500">{m.email}</div>}
+                          <div className="font-bold text-slate-900">{m.contactName || 'Unassigned'}</div>
+                          {m.contactEmail && <div className="font-mono text-[11px] text-slate-500">{m.contactEmail}</div>}
                         </td>
 
                         {/* Organization */}
                         <td className="px-4 py-3.5 font-semibold text-slate-800">
-                          {m.company}
+                          {m.contactOrganisation || '—'}
                         </td>
 
                         {/* Country */}
                         <td className="px-4 py-3.5 text-slate-600">
-                          {countryName(m.country)}
+                          {countryName(m.contactCountry)}
                         </td>
 
-                        {/* Details */}
+                        {/* Title & Agenda */}
                         <td className="px-4 py-3.5 text-slate-700 max-w-md">
-                          <div className="line-clamp-2 text-xs font-medium">{m.details}</div>
+                          <div className="font-bold text-slate-900">{m.title || 'Meeting'}</div>
+                          {m.agenda && <div className="line-clamp-2 text-xs font-normal text-slate-600 mt-0.5">{m.agenda}</div>}
                         </td>
 
                         {/* Link */}
@@ -1830,20 +1851,25 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
 
                         {/* Action */}
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (m.contactId) {
-                                loadProfile(m.contactId);
-                              } else if (m.dealId) {
-                                const d = deals.find(item => item.id === m.dealId);
-                                if (d) openDealDrawer(d);
-                              }
-                            }}
-                            className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1 text-xs font-bold text-slate-700 shadow-2xs transition"
-                          >
-                            Open Profile
-                          </button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            {m.contactId && (
+                              <button
+                                type="button"
+                                onClick={() => loadProfile(m.contactId)}
+                                className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 shadow-2xs transition"
+                              >
+                                Profile
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMeeting(m.id)}
+                              className="text-slate-400 hover:text-rose-600 p-1 transition"
+                              title="Delete meeting"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1851,7 +1877,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                   {visibleMeetings.length === 0 && (
                     <tr>
                       <td colSpan={8} className="py-12 text-center text-xs text-slate-400">
-                        No upcoming meetings found from today onwards.
+                        No scheduled meetings found. Click &ldquo;Schedule Meeting&rdquo; to add one.
                       </td>
                     </tr>
                   )}
@@ -2059,6 +2085,119 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
       </main>
 
       {/* Add Modal */}
+      {showAddMeetingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 font-sans">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-300 bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-base font-black text-slate-900">Schedule Meeting</h3>
+              </div>
+              <button onClick={() => setShowAddMeetingModal(false)} className="text-slate-400 hover:text-slate-800">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              {/* Contact Selection */}
+              <div>
+                <label className="font-bold text-slate-700">Contact</label>
+                <SearchableContactSelect
+                  contacts={contacts}
+                  selectedContactId={newMeetingForm.contactId}
+                  onSelect={(id) => {
+                    const c = contacts.find(item => item.id === id);
+                    setNewMeetingForm(f => ({
+                      ...f,
+                      contactId: id,
+                      title: f.title || (c ? `Meeting with ${c.name}` : ''),
+                    }));
+                  }}
+                />
+              </div>
+
+              {/* Title */}
+              <div>
+                <label className="font-bold text-slate-700">Meeting Title</label>
+                <input
+                  type="text"
+                  placeholder="e.g. SmartPatch Discussion with Dr. Smith"
+                  value={newMeetingForm.title}
+                  onChange={e => setNewMeetingForm(f => ({ ...f, title: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 text-xs"
+                />
+              </div>
+
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700">Meeting Date *</label>
+                  <input
+                    type="date"
+                    value={newMeetingForm.meetingDate}
+                    onChange={e => setNewMeetingForm(f => ({ ...f, meetingDate: e.target.value }))}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-bold text-slate-900 shadow-sm outline-none focus:border-indigo-600 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700">Meeting Time</label>
+                  <input
+                    type="text"
+                    placeholder="09:30 PM IST"
+                    value={newMeetingForm.meetingTime}
+                    onChange={e => setNewMeetingForm(f => ({ ...f, meetingTime: e.target.value }))}
+                    className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Zoom Link */}
+              <div>
+                <label className="font-bold text-slate-700">Meeting Link (Zoom / Google Meet)</label>
+                <input
+                  type="url"
+                  placeholder="https://zoom.us/j/..."
+                  value={newMeetingForm.zoomLink}
+                  onChange={e => setNewMeetingForm(f => ({ ...f, zoomLink: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 text-xs"
+                />
+              </div>
+
+              {/* Agenda / Details */}
+              <div>
+                <label className="font-bold text-slate-700">Agenda / Details</label>
+                <textarea
+                  rows={3}
+                  placeholder="Discuss TB clinical trial deployment, TST integration..."
+                  value={newMeetingForm.agenda}
+                  onChange={e => setNewMeetingForm(f => ({ ...f, agenda: e.target.value }))}
+                  className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-2 font-medium text-slate-900 shadow-sm outline-none focus:border-indigo-600 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowAddMeetingModal(false)}
+                className="rounded-md border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateMeeting}
+                disabled={savingMeeting || !newMeetingForm.meetingDate}
+                className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition disabled:opacity-40"
+              >
+                {savingMeeting ? 'Scheduling…' : 'Schedule Meeting'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-300 bg-white p-6 shadow-2xl">
@@ -2069,11 +2208,16 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               </button>
             </div>
 
-            <div className="my-4 grid grid-cols-3 gap-2">
-              {(['lead', 'contact', 'organization'] as const).map(kind => (
+            <div className="my-4 grid grid-cols-4 gap-2">
+              {(['lead', 'contact', 'organization', 'meeting'] as const).map(kind => (
                 <button
                   key={kind}
                   onClick={() => {
+                    if (kind === 'meeting') {
+                      setShowAddModal(false);
+                      setShowAddMeetingModal(true);
+                      return;
+                    }
                     setAddKind(kind);
                     setAddError(null);
                     setIsCustomDealName(false);
@@ -2085,7 +2229,7 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  {kind === 'lead' ? 'Deal / Lead' : kind}
+                  {kind === 'lead' ? 'Deal / Lead' : kind === 'meeting' ? 'Meeting' : kind}
                 </button>
               ))}
             </div>

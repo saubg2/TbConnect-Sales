@@ -147,6 +147,27 @@ export const deals = pgTable('deals', {
 }));
 
 /**
+ * CRM MEETINGS
+ * Explicit user-scheduled meetings and calls.
+ */
+export const meetings = pgTable('meetings', {
+  id: text('id').primaryKey().$defaultFn(defaultId),
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  contactId: text('contact_id').references(() => contacts.id, { onDelete: 'cascade' }),
+  dealId: text('deal_id').references(() => deals.id, { onDelete: 'set null' }),
+  title: text('title'),
+  meetingDate: text('meeting_date').notNull(),
+  meetingTime: text('meeting_time').notNull().default('09:30 PM IST'),
+  zoomLink: text('zoom_link'),
+  agenda: text('agenda'),
+  status: text('status').notNull().default('SCHEDULED'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  workspaceDateIdx: index('meetings_workspace_date_idx').on(table.workspaceId, table.meetingDate),
+}));
+
+/**
  * 6. MESSAGES
  * Inbound and outbound communications history
  */
