@@ -18,6 +18,7 @@ import {
   ArrowRight,
   IndianRupee,
   Search,
+  ChevronDown,
 } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { CrmFilterBar } from '@/components/crm-filter-bar';
@@ -291,6 +292,10 @@ export default function ContactsPage() {
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [selectedProfile, setSelectedProfile] = useState<any>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [showEventLog, setShowEventLog] = useState(false);
+  const [contactDealForm, setContactDealForm] = useState<Record<string, string>>({});
+  const [contactDealSaving, setContactDealSaving] = useState(false);
+  const [contactDealSuccess, setContactDealSuccess] = useState(false);
 
   const fetchContacts = async () => {
     setLoading(true);
@@ -337,14 +342,38 @@ export default function ContactsPage() {
     window.history.pushState({}, '', `${window.location.pathname}?${params.toString()}`);
   };
 
-  const loadProfile = async (contactId: string) => {
+  const loadProfile = async (contactId: string, preselectedDeal?: any) => {
     setSelectedContactId(contactId);
     setProfileLoading(true);
+    setShowEventLog(false);
+    setContactDealSuccess(false);
     try {
       const res = await fetch(`/api/contacts/${contactId}?workspaceId=ws_default`);
       const data = await res.json();
       if (data && !data.error) {
         setSelectedProfile(data);
+        const existingDeal = preselectedDeal || deals.find(d => d.contactId === contactId);
+        if (existingDeal) {
+          setContactDealForm({
+            id: existingDeal.id,
+            name: existingDeal.name || '',
+            companyName: existingDeal.organizationName || existingDeal.companyName || data.contact?.organisation || '',
+            stage: getDealStage(existingDeal),
+            amount: existingDeal.amount ? String(existingDeal.amount) : '',
+            closingDate: existingDeal.closingDate ? new Date(existingDeal.closingDate).toISOString().slice(0, 10) : '',
+            description: existingDeal.description || '',
+          });
+        } else {
+          setContactDealForm({
+            id: '',
+            name: `${data.contact.name}${data.contact.organisation ? ' + ' + data.contact.organisation : ''}`,
+            companyName: data.contact.organisation || '',
+            stage: data.relationship?.stage ? getContactStage(data.relationship) : 'FIRST_CALL',
+            amount: '',
+            closingDate: '',
+            description: '',
+          });
+        }
       }
     } catch (e) {
       console.error(e);
@@ -594,6 +623,10 @@ export default function ContactsPage() {
 
   // Open deal detail drawer
   const openDealDrawer = (deal: any) => {
+    if (deal.contactId) {
+      loadProfile(deal.contactId, deal);
+      return;
+    }
     setSelectedDeal(deal);
     setDealError(null);
     setDealEditForm({
@@ -605,6 +638,91 @@ export default function ContactsPage() {
       closingDate: deal.closingDate ? new Date(deal.closingDate).toISOString().slice(0, 10) : '',
       description: deal.description || '',
     });
+  };
+
+  const handleSaveContactDeal = async () => {
+    if (!selectedProfile?.contact) return;
+    setContactDealSaving(true);
+    setContactDealSuccess(false);
+
+    try {
+      const contactId = selectedProfile.contact.id;
+      const matchingOrg = organizations.find(o =>
+        canonicalOrganization(o.name) === canonicalOrganization(contactDealForm.companyName)
+      );
+      const targetStage = contactDealForm.stage || 'FIRST_CALL';
+
+      if (contactDealForm.id) {
+        // Update existing deal
+        const res = await fetch(`/api/deals/${contactDealForm.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            name: contactDealForm.name.trim(),
+            contactId,
+            organizationId: matchingOrg?.id || selectedProfile.contact.organizationId || null,
+            stage: targetStage,
+            amount: contactDealForm.amount ? Number(contactDealForm.amount) : null,
+            closingDate: contactDealForm.closingDate || null,
+            description: contactDealForm.description || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update deal');
+        if (data.deal) {
+          setDeals(current => current.map(d => d.id === contactDealForm.id ? { ...d, ...data.deal } : d));
+        }
+      } else {
+        // Create new deal
+        const res = await fetch('/api/deals', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            name: contactDealForm.name.trim(),
+            contactId,
+            organizationId: matchingOrg?.id || selectedProfile.contact.organizationId || null,
+            stage: targetStage,
+            amount: contactDealForm.amount ? Number(contactDealForm.amount) : null,
+            closingDate: contactDealForm.closingDate || null,
+            description: contactDealForm.description || null,
+            probability: 20,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to create deal');
+        if (data.deal) {
+          setDeals(current => [data.deal, ...current]);
+          setContactDealForm(f => ({ ...f, id: data.deal.id }));
+        }
+      }
+
+      // Also update relationship stage if changed
+      if (selectedProfile.relationship?.stage !== targetStage) {
+        await fetch(`/api/contacts/${contactId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            stage: targetStage,
+          }),
+        });
+        setSelectedProfile((prev: any) => ({
+          ...prev,
+          relationship: { ...prev.relationship, stage: targetStage },
+        }));
+        setContacts(current => current.map(c => c.id === contactId ? { ...c, stage: targetStage } : c));
+      }
+
+      setContactDealSuccess(true);
+      setTimeout(() => setContactDealSuccess(false), 3000);
+      await fetchContacts();
+    } catch (err: any) {
+      alert(`Error saving deal: ${err.message}`);
+    } finally {
+      setContactDealSaving(false);
+    }
   };
 
   const handleSaveDealEdit = async () => {
@@ -1644,50 +1762,135 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
               <div className="py-16 text-center text-sm text-slate-500 font-bold">Loading profile...</div>
             ) : (
               <div className="space-y-6 text-sm">
-                {/* Contact Card */}
-                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                {/* 1. Compact Deal Box */}
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-3.5">
                   <div className="flex items-start justify-between">
                     <div>
-                      <div className="text-base font-black text-slate-900">{selectedProfile.contact.name}</div>
-                      <div className="text-slate-600 font-mono text-xs font-bold">{selectedProfile.contact.emailNormalized}</div>
+                      <div className="text-[10px] font-black uppercase tracking-wider text-indigo-600">Commercial Deal & Lead</div>
+                      <div className="text-base font-black text-slate-900 mt-0.5">{selectedProfile.contact.name}</div>
+                      <div className="text-slate-500 font-mono text-[11px]">{selectedProfile.contact.emailNormalized}</div>
                     </div>
-                    {selectedProfile.contact.isSuppressed ? (
-                      <span className="px-3 py-1 rounded-md text-xs font-bold bg-rose-50 text-rose-800 border border-rose-300">
-                        Suppressed
-                      </span>
-                    ) : (
-                      <span className="px-3 py-1 rounded-md text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
-                        Eligible
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-slate-800 pt-3 border-t border-slate-200 font-medium">
-                    <div>
-                      <span className="text-slate-500 font-bold">Organisation:</span>{' '}
-                      {selectedProfile.contact.organisation || 'N/A'}
-                    </div>
-                    <div>
-                      <span className="text-slate-500 font-bold">Country:</span>{' '}
-                      {countryName(selectedProfile.contact.country) || 'N/A'}
+                    <div className="flex items-center gap-2">
+                      {selectedProfile.contact.isSuppressed ? (
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                          Suppressed
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          Eligible
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  {selectedProfile.contact.sourceJson && (
-                    <div className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-300 font-mono">
-                      <span className="text-slate-900 font-bold">Provenance:</span>{' '}
-                      {JSON.stringify(selectedProfile.contact.sourceJson)}
+                  <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-slate-200 text-xs">
+                    {/* Deal Name */}
+                    <div className="col-span-2">
+                      <label className="font-bold text-slate-700 text-[11px]">Deal Name *</label>
+                      <input
+                        type="text"
+                        value={contactDealForm.name || ''}
+                        onChange={(e) => setContactDealForm(f => ({ ...f, name: e.target.value }))}
+                        placeholder="e.g. Ani Herna Sari + Rekat Peduli Indonesia Foundation"
+                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                      />
                     </div>
-                  )}
 
-                  {selectedProfile.contact.isSuppressed && (
-                    <div className="text-xs text-rose-800 bg-rose-50 p-2.5 rounded-lg border border-rose-300 font-bold">
-                      Reason: {selectedProfile.contact.suppressionReason || 'Unknown'}
+                    {/* Company Name */}
+                    <div>
+                      <label className="font-bold text-slate-700 text-[11px]">Company Name</label>
+                      <input
+                        type="text"
+                        value={contactDealForm.companyName || ''}
+                        onChange={(e) => setContactDealForm(f => ({ ...f, companyName: e.target.value }))}
+                        placeholder="Company or Organization"
+                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                      />
                     </div>
-                  )}
+
+                    {/* Stage */}
+                    <div>
+                      <label className="font-bold text-slate-700 text-[11px]">Stage</label>
+                      <select
+                        value={contactDealForm.stage || 'FIRST_CALL'}
+                        onChange={(e) => setContactDealForm(f => ({ ...f, stage: e.target.value }))}
+                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                      >
+                        <option value="QUALIFICATION">Qualification</option>
+                        <option value="OUTREACH">Outreach</option>
+                        <option value="NEEDS_ANALYSIS">Needs Analysis</option>
+                        <option value="FIRST_CALL">First Call</option>
+                        <option value="OBJECTIONS_HANDLED">Objections Handled</option>
+                        <option value="PROPOSAL">Proposal</option>
+                        <option value="CLOSED_WON">Closed Won</option>
+                        <option value="CLOSED_LOST">Closed Lost</option>
+                      </select>
+                    </div>
+
+                    {/* Amount */}
+                    <div>
+                      <label className="font-bold text-slate-700 text-[11px]">Amount</label>
+                      <div className="relative mt-1 flex items-center">
+                        <span className="absolute left-2.5 font-bold text-slate-500 text-xs">₹</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder="0"
+                          value={contactDealForm.amount || ''}
+                          onChange={(e) => setContactDealForm(f => ({ ...f, amount: e.target.value }))}
+                          className="w-full pl-6 pr-3 py-1.5 rounded-md border border-slate-300 bg-white font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Closing Date */}
+                    <div>
+                      <label className="font-bold text-slate-700 text-[11px]">Closing Date</label>
+                      <input
+                        type="date"
+                        value={contactDealForm.closingDate || ''}
+                        onChange={(e) => setContactDealForm(f => ({ ...f, closingDate: e.target.value }))}
+                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                      />
+                    </div>
+
+                    {/* Description */}
+                    <div className="col-span-2">
+                      <label className="font-bold text-slate-700 text-[11px]">Description</label>
+                      <textarea
+                        rows={2}
+                        placeholder="Deal notes or requirements..."
+                        value={contactDealForm.description || ''}
+                        onChange={(e) => setContactDealForm(f => ({ ...f, description: e.target.value }))}
+                        className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-900 text-xs shadow-xs focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2.5 border-t border-slate-200">
+                    <div className="text-[11px] text-slate-500">
+                      Country: <span className="font-bold text-slate-700">{countryName(selectedProfile.contact.country) || 'Unknown'}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {contactDealSuccess && (
+                        <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Saved!
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleSaveContactDeal}
+                        disabled={contactDealSaving || !contactDealForm.name?.trim()}
+                        className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition disabled:opacity-40"
+                      >
+                        {contactDealSaving ? 'Saving…' : contactDealForm.id ? 'Save Deal' : 'Create Deal'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Relationship State */}
+                {/* 2. Relationship State */}
                 <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-black text-slate-900">Relationship Context</span>
@@ -1715,31 +1918,45 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                   )}
                 </div>
 
-                {/* Timeline */}
-                <div className="space-y-3">
-                  <h4 className="font-black text-slate-900">Event Log & Audit Trail</h4>
-                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                    {selectedProfile.events?.length === 0 ? (
-                      <div className="text-slate-500 text-center py-4 font-bold">No logged events yet.</div>
-                    ) : (
-                      selectedProfile.events.map((evt: any) => (
-                        <div
-                          key={evt.id}
-                          className="p-3 rounded-xl border border-slate-300 bg-white text-xs flex items-center justify-between shadow-sm font-medium"
-                        >
-                          <div>
-                            <span className="font-bold text-indigo-700">{evt.eventType}</span>
-                            <span className="text-slate-600 ml-2">
-                              {JSON.stringify(evt.payloadJson)}
+                {/* 3. Event Log & Audit Trail (Collapsible, collapsed by default) */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowEventLog(!showEventLog)}
+                    className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-100/70 transition-colors"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-black text-slate-900">Event Log & Audit Trail</span>
+                      <span className="text-[10px] font-bold text-slate-500 bg-white border border-slate-200 px-1.5 py-0.5 rounded">
+                        {selectedProfile.events?.length || 0} events
+                      </span>
+                    </div>
+                    <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${showEventLog ? 'rotate-180' : ''}`} />
+                  </button>
+                  {showEventLog && (
+                    <div className="p-4 border-t border-slate-200 space-y-2 max-h-60 overflow-y-auto">
+                      {selectedProfile.events?.length === 0 ? (
+                        <div className="text-slate-500 text-center py-4 font-bold">No logged events yet.</div>
+                      ) : (
+                        selectedProfile.events.map((evt: any) => (
+                          <div
+                            key={evt.id}
+                            className="p-2.5 rounded-lg border border-slate-200 bg-white text-xs flex items-center justify-between shadow-xs font-medium"
+                          >
+                            <div className="truncate pr-2">
+                              <span className="font-bold text-indigo-700">{evt.eventType}</span>
+                              <span className="text-slate-600 ml-2">
+                                {JSON.stringify(evt.payloadJson)}
+                              </span>
+                            </div>
+                            <span className="text-slate-400 shrink-0 font-mono text-[10px]">
+                              {new Date(evt.createdAt).toLocaleTimeString()}
                             </span>
                           </div>
-                          <span className="text-slate-400 shrink-0 ml-2 font-mono">
-                            {new Date(evt.createdAt).toLocaleTimeString()}
-                          </span>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
