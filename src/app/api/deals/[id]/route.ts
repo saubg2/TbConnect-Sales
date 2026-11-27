@@ -107,6 +107,16 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       updateData.description = body.description || null;
     }
 
+    if (body.addNote !== undefined) {
+      const dateStr = body.addNote.date ? String(body.addNote.date).trim() : new Date().toISOString().slice(0, 10);
+      const textStr = typeof body.addNote === 'string' ? body.addNote.trim() : String(body.addNote.text || '').trim();
+      if (textStr) {
+        const [currentDeal] = await db.select({ description: deals.description }).from(deals).where(eq(deals.id, params.id)).limit(1);
+        const prevDesc = currentDeal?.description ? currentDeal.description.trim() + '\n' : '';
+        updateData.description = `${prevDesc}[${dateStr}] ${textStr}`;
+      }
+    }
+
     if (body.contactId !== undefined) {
       updateData.contactId = body.contactId || null;
     }

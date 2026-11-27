@@ -498,7 +498,42 @@ export default function ContactsPage() {
     window.history.pushState({}, '', `${window.location.pathname}?${params.toString()}`);
   };
 
-  const loadProfile = async (contactId: string, preselectedDeal?: any) => {
+  const loadProfile = async (contactId?: string | null, preselectedDeal?: any) => {
+    if (!contactId && preselectedDeal) {
+      setSelectedContactId(null);
+      setProfileLoading(false);
+      setShowEventLog(false);
+      setContactDealSuccess(false);
+      const company = preselectedDeal.organizationName || preselectedDeal.companyName || '';
+      const person = preselectedDeal.contactName || '';
+      setContactDealForm({
+        id: preselectedDeal.id || '',
+        name: preselectedDeal.name || computeDealName(person, company),
+        companyName: company,
+        stage: getDealStage(preselectedDeal),
+        amount: preselectedDeal.amount ? String(preselectedDeal.amount) : '',
+        closingDate: preselectedDeal.closingDate ? new Date(preselectedDeal.closingDate).toISOString().slice(0, 10) : '',
+        description: preselectedDeal.description || '',
+      });
+      setSelectedProfile({
+        contact: {
+          id: '',
+          name: person || preselectedDeal.name,
+          emailNormalized: '',
+          organisation: company,
+        },
+        relationship: {
+          stage: getDealStage(preselectedDeal),
+          summary: preselectedDeal.description || 'No conversations recorded yet.',
+          factsJson: [],
+        },
+        events: [],
+      });
+      return;
+    }
+
+    if (!contactId) return;
+
     setSelectedContactId(contactId);
     setProfileLoading(true);
     setShowEventLog(false);
@@ -506,7 +541,7 @@ export default function ContactsPage() {
 
     // Synchronously find contact from list and any existing deal
     const contactFromList = contacts.find(c => c.id === contactId);
-    const existingDeal = preselectedDeal || deals.find(d => d.contactId === contactId);
+    const existingDeal = preselectedDeal || deals.find(d => (d.contactId || d.contact_id) === contactId);
     const initialCompany = existingDeal?.organizationName || existingDeal?.companyName || contactFromList?.organisation || '';
     const initialPerson = existingDeal?.contactName || contactFromList?.name || '';
     const initialDealName = existingDeal?.name || computeDealName(initialPerson, initialCompany);
@@ -795,23 +830,20 @@ export default function ContactsPage() {
 
   // Open deal detail drawer
   const openDealDrawer = (deal: any) => {
-    if (deal.contactId) {
-      loadProfile(deal.contactId, deal);
+    const contactId = deal.contactId || deal.contact_id;
+    if (contactId) {
+      loadProfile(contactId, deal);
       return;
     }
-    const c = contacts.find(item => item.id === deal.contactId);
-    const compName = deal.organizationName || deal.companyName || c?.organisation || '';
-    setSelectedDeal(deal);
-    setDealError(null);
-    setDealEditForm({
-      name: deal.name || '',
-      companyName: compName,
-      contactId: deal.contactId || '',
-      stage: getDealStage(deal),
-      amount: deal.amount ? String(deal.amount) : '',
-      closingDate: deal.closingDate ? new Date(deal.closingDate).toISOString().slice(0, 10) : '',
-      description: deal.description || '',
-    });
+    const matchingContact = contacts.find(c =>
+      (deal.contactName && c.name.toLowerCase() === deal.contactName.toLowerCase()) ||
+      (deal.organizationName && c.organisation && c.organisation.toLowerCase() === deal.organizationName.toLowerCase())
+    );
+    if (matchingContact) {
+      loadProfile(matchingContact.id, deal);
+      return;
+    }
+    loadProfile(null, deal);
   };
 
   const handleSaveContactDeal = async () => {
@@ -923,31 +955,59 @@ export default function ContactsPage() {
   };
 
   const handleAddProgress = async () => {
-    if (!selectedProfile?.contact?.id || !progressText.trim()) return;
+    const text = progressText.trim();
+    if (!text) return;
+    const date = progressDate || new Date().toISOString().slice(0, 10);
+    const newEntry = `[${date}] ${text}`;
     setProgressSaving(true);
     try {
-      const res = await fetch(`/api/contacts/${selectedProfile.contact.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workspaceId: 'ws_default',
-          addProgress: {
-            date: progressDate || new Date().toISOString().slice(0, 10),
-            text: progressText.trim(),
-          },
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to add progress');
-      if (data.relationship) {
+      if (selectedProfile?.contact?.id) {
+        const res = await fetch(`/api/contacts/${selectedProfile.contact.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            addProgress: { date, text },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to add progress note');
+        if (data.relationship) {
+          setSelectedProfile((prev: any) => ({
+            ...prev,
+            relationship: data.relationship,
+          }));
+        }
+      } else if (contactDealForm.id) {
+        const res = await fetch(`/api/deals/${contactDealForm.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId: 'ws_default',
+            addNote: { date, text },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to add note');
         setSelectedProfile((prev: any) => ({
           ...prev,
-          relationship: data.relationship,
+          relationship: {
+            ...prev?.relationship,
+            factsJson: [...(prev?.relationship?.factsJson || []), newEntry],
+          },
+        }));
+      } else {
+        setSelectedProfile((prev: any) => ({
+          ...prev,
+          relationship: {
+            ...prev?.relationship,
+            factsJson: [...(prev?.relationship?.factsJson || []), newEntry],
+          },
         }));
       }
       setProgressText('');
     } catch (err: any) {
-      alert(`Error adding progress: ${err.message}`);
+      alert(`Error adding note: ${err.message}`);
     } finally {
       setProgressSaving(false);
     }
@@ -1026,6 +1086,11 @@ export default function ContactsPage() {
       }
       setDeals(current => current.filter(d => d.id !== dealId));
       setSelectedDeal(null);
+      setContactDealForm(f => ({ ...f, id: '' }));
+      if (!selectedContactId) {
+        setSelectedProfile(null);
+      }
+      await fetchContacts();
     } catch (e: any) {
       alert(`Error deleting deal: ${e.message}`);
     } finally {
@@ -1330,11 +1395,14 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
         {/* Pipeline Tab with Drag and Drop */}
         {!loading && activeTab === 'pipeline' && (
           <div className="flex-1 pb-4">
+            {/* Option A: contacts with active deals graduate into their Deal card, hiding duplicate contact cards */}
             <div className="grid min-w-[1500px] grid-cols-8 gap-3 overflow-x-auto">
               {pipelineStages.map(stage => {
-                // Ensure a deal exists in one of the stages and not all
+                const dealContactIds = new Set(deals.map(d => d.contactId || d.contact_id).filter(Boolean));
                 const stageDeals = visibleDeals.filter(deal => getDealStage(deal) === stage.key);
-                const stageContacts = visibleContacts.filter(contact => getContactStage(contact) === stage.key);
+                const stageContacts = visibleContacts.filter(contact =>
+                  getContactStage(contact) === stage.key && !dealContactIds.has(contact.id)
+                );
                 const stageTotalAmount = stageDeals.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
                 const isOver = dragOverStage === stage.key;
 
@@ -2130,6 +2198,16 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                           <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Saved!
                         </span>
                       )}
+                      {contactDealForm.id && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDeal(contactDealForm.id)}
+                          disabled={contactDealSaving || dealSaving}
+                          className="flex items-center gap-1 text-rose-600 hover:text-rose-800 text-xs font-bold px-2 py-1 transition disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete Deal
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={handleSaveContactDeal}
@@ -2161,20 +2239,20 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                     </div>
                   </div>
 
-                  {/* Relationship Progress & Updates */}
-                  <div className="space-y-2.5 pt-1 border-t border-slate-200">
+                  {/* Deal Notes & Relationship Progress */}
+                  <div className="space-y-3 pt-2 border-t border-slate-300">
                     <div className="flex items-center justify-between">
-                      <div className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-slate-600" />
-                        Progress & Verified Facts
+                      <div className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                        Deal Notes & Progress Log
                       </div>
-                      <span className="text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded">
-                        {selectedProfile.relationship?.factsJson?.length || 0} entries
+                      <span className="text-[11px] font-black text-indigo-950 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+                        {(Array.isArray(selectedProfile.relationship?.factsJson) ? selectedProfile.relationship.factsJson.length : 0)} notes
                       </span>
                     </div>
 
-                    {selectedProfile.relationship?.factsJson?.length > 0 ? (
-                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {Array.isArray(selectedProfile.relationship?.factsJson) && selectedProfile.relationship.factsJson.length > 0 ? (
+                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                         {selectedProfile.relationship.factsJson.map((f: string, idx: number) => {
                           const match = f.match(/^\[(.*?)\]\s*(.*)$/) || f.match(/^(\d{4}-\d{2}-\d{2})\s*[-—:]\s*(.*)$/);
                           const datePart = match ? match[1] : null;
@@ -2183,23 +2261,23 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                           return (
                             <div
                               key={idx}
-                              className="group p-2.5 rounded-lg border border-slate-300 bg-slate-50 text-xs flex items-start justify-between gap-2 shadow-2xs hover:border-slate-400 transition"
+                              className="group p-3 rounded-lg border-2 border-slate-300 bg-white text-xs flex items-start justify-between gap-2 shadow-xs hover:border-indigo-400 transition"
                             >
                               <div className="flex-1 leading-snug">
                                 {datePart ? (
                                   <div className="flex items-center gap-2 mb-1">
-                                    <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-black font-mono text-[10px] border border-indigo-200">
+                                    <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-black font-mono text-[10px] border border-indigo-300">
                                       {datePart}
                                     </span>
                                   </div>
                                 ) : null}
-                                <div className="text-slate-900 font-semibold">{textPart}</div>
+                                <div className="text-slate-900 font-bold">{textPart}</div>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteProgress(idx)}
-                                title="Remove entry"
-                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition-opacity p-0.5 shrink-0"
+                                title="Remove note"
+                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition-opacity p-1 shrink-0"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -2208,15 +2286,16 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                         })}
                       </div>
                     ) : (
-                      <div className="text-[11px] text-slate-500 italic bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-center">
-                        No progress recorded yet. Log the latest update below.
+                      <div className="text-xs text-slate-600 font-semibold italic bg-slate-50 border border-slate-300 rounded-lg p-3 text-center">
+                        No progress notes recorded yet. Add the first note below.
                       </div>
                     )}
 
-                    {/* Add Progress Input Form */}
-                    <div className="p-3 rounded-xl border-2 border-indigo-200 bg-indigo-50/50 space-y-2 mt-2">
-                      <div className="text-[11px] font-black text-indigo-950 uppercase tracking-wider">
-                        Log Progress with Date
+                    {/* Add Progress Note Form */}
+                    <div className="p-3.5 rounded-xl border-2 border-indigo-300 bg-indigo-50/70 space-y-2.5 mt-2">
+                      <div className="text-xs font-black text-indigo-950 uppercase tracking-wider flex items-center justify-between">
+                        <span>Add Progress Note with Date</span>
+                        <span className="text-[10px] font-bold text-indigo-700">Records to deal & relationship</span>
                       </div>
                       <div className="grid grid-cols-3 gap-2">
                         <div className="col-span-1">
@@ -2224,13 +2303,13 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                             type="date"
                             value={progressDate}
                             onChange={(e) => setProgressDate(e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-900 font-bold text-xs shadow-2xs outline-none focus:border-indigo-600"
+                            className="w-full px-2.5 py-2 rounded-md border-2 border-slate-300 bg-white text-slate-900 font-bold text-xs shadow-2xs outline-none focus:border-indigo-600"
                           />
                         </div>
                         <div className="col-span-2">
                           <input
                             type="text"
-                            placeholder="e.g. requested for X y Z..."
+                            placeholder="Type note (e.g. requested for X y Z)..."
                             value={progressText}
                             onChange={(e) => setProgressText(e.target.value)}
                             onKeyDown={(e) => {
@@ -2239,19 +2318,19 @@ Alice Walker,alice@enterprise.com,Enterprise Tech,United States,duplicate,false,
                                 handleAddProgress();
                               }
                             }}
-                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-900 font-medium text-xs shadow-2xs outline-none focus:border-indigo-600"
+                            className="w-full px-3 py-2 rounded-md border-2 border-slate-300 bg-white text-slate-900 font-semibold text-xs shadow-2xs outline-none focus:border-indigo-600"
                           />
                         </div>
                       </div>
-                      <div className="flex justify-end pt-1">
+                      <div className="flex justify-end pt-0.5">
                         <button
                           type="button"
                           onClick={handleAddProgress}
                           disabled={progressSaving || !progressText.trim()}
-                          className="rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold shadow-xs flex items-center gap-1.5 transition"
+                          className="rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-black shadow-xs flex items-center gap-1.5 transition"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          {progressSaving ? 'Saving…' : 'Add Progress'}
+                          {progressSaving ? 'Saving note…' : 'Add Note'}
                         </button>
                       </div>
                     </div>
