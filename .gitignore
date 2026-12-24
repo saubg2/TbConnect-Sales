@@ -41,3 +41,7 @@ next-env.d.ts
 .pgdata
 supabase/.temp/
 /.pnpm-store
+
+# Private outreach data used by local scripts
+/*.csv
+/batch_*_candidates.json
