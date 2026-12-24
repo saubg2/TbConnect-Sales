@@ -28,11 +28,11 @@ export class AgentService {
   /**
    * List all agents for a workspace. If none exist, auto-seeds default Sarah agent.
    */
-  static async listAgents(workspaceId: string, customDb?: any) {
+  static async listAgents(workspaceId: string, customDb?: any, seed = true) {
     const db = customDb || (await getDbAsync());
     const existing = await db.select().from(agents).where(eq(agents.workspaceId, workspaceId));
 
-    if (existing.length > 0) {
+    if (existing.length > 0 || !seed) {
       return existing;
     }
 

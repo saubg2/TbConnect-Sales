@@ -1,12 +1,15 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { EmergencyStopService } from '@/core/actions/emergency';
 
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
+export const dynamic = 'force-dynamic';
 
+export async function GET(req: Request) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
+  try {
     const db = await getDbAsync();
     const service = new EmergencyStopService(db);
     const isActive = await service.isEmergencyStopActive(workspaceId);
@@ -18,9 +21,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'owner');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
-    const workspaceId = body.workspaceId || 'ws_default';
     const enabled = !!body.enabled;
     const reason = body.reason || 'Manual operator toggle';
 
@@ -30,7 +35,7 @@ export async function POST(req: Request) {
       workspaceId,
       enabled,
       reason,
-      userId: body.userId || 'operator',
+      userId: auth.userId,
     });
 
     return NextResponse.json({ success: true, result });

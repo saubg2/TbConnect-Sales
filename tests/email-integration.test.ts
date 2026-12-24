@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createTestDb, seedTestWorkspace } from './setup';
 import { ResendEmailSender } from '@/providers/email/resend';
@@ -15,7 +16,26 @@ describe('Phase 4: Real Email Integration (Resend) Test Suite', () => {
   let workspace: any;
   let agent: any;
   let resendSender: ResendEmailSender;
-  let resendInbound: ResendInboundAdapter;
+  const secret = randomBytes(32);
+  const resendInbound = new ResendInboundAdapter('whsec_' + secret.toString('base64'));
+
+  function signedHeaders(payload: { id: string }, timestamp = Math.floor(Date.now() / 1000)) {
+    const signature = createHmac('sha256', secret)
+      .update([payload.id, timestamp, JSON.stringify(payload)].join('.')).digest('base64');
+    return new Headers({
+      'svix-id': payload.id,
+      'svix-timestamp': String(timestamp),
+      'svix-signature': 'v1,' + signature,
+    });
+  }
+
+  it('rejects unsigned, stale and modified webhook deliveries', async () => {
+    const payload = { id: 'test', type: 'email.delivered', data: {} };
+    const body = JSON.stringify(payload);
+    await expect(resendInbound.verifyWebhook(body, new Headers())).rejects.toThrow();
+    await expect(resendInbound.verifyWebhook(body, signedHeaders(payload, 1))).rejects.toThrow();
+    await expect(resendInbound.verifyWebhook(body + ' ', signedHeaders(payload))).rejects.toThrow();
+  });
   let decisionEngine: DecisionEngine;
   let eventsProcessor: DeliveryEventsProcessor;
   let campaignEngine: CampaignSequenceEngine;
@@ -29,7 +49,7 @@ describe('Phase 4: Real Email Integration (Resend) Test Suite', () => {
     agent = seeded.agent;
 
     resendSender = new ResendEmailSender({ dryRun: true });
-    resendInbound = new ResendInboundAdapter();
+
     const mockLLM = new MockLLMProvider();
     decisionEngine = new DecisionEngine(db, mockLLM);
     eventsProcessor = new DeliveryEventsProcessor(db, decisionEngine);
@@ -69,7 +89,7 @@ describe('Phase 4: Real Email Integration (Resend) Test Suite', () => {
 
     const inboundEvent = await resendInbound.verifyWebhook(
       JSON.stringify(rawPayload),
-      new Headers()
+      signedHeaders(rawPayload)
     );
 
     // First event run: processed
@@ -138,7 +158,7 @@ describe('Phase 4: Real Email Integration (Resend) Test Suite', () => {
 
     const inboundEvent = await resendInbound.verifyWebhook(
       JSON.stringify(bouncePayload),
-      new Headers()
+      signedHeaders(bouncePayload)
     );
 
     const result = await eventsProcessor.processEvent(workspace.id, inboundEvent);
@@ -186,7 +206,7 @@ describe('Phase 4: Real Email Integration (Resend) Test Suite', () => {
 
     const inboundEvent = await resendInbound.verifyWebhook(
       JSON.stringify(complaintPayload),
-      new Headers()
+      signedHeaders(complaintPayload)
     );
 
     await eventsProcessor.processEvent(workspace.id, inboundEvent);
@@ -260,7 +280,7 @@ describe('Phase 4: Real Email Integration (Resend) Test Suite', () => {
 
     const inboundEvent = await resendInbound.verifyWebhook(
       JSON.stringify(replyPayload),
-      new Headers()
+      signedHeaders(replyPayload)
     );
 
     const eventResult = await eventsProcessor.processEvent(workspace.id, inboundEvent);

@@ -1,14 +1,20 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { TelegramAuthService } from '@/providers/telegram/auth';
 import { memberships } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
+export const dynamic = 'force-dynamic';
 
+export async function GET(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
+  if (workspaceId !== process.env.TELEGRAM_WEBHOOK_WORKSPACE_ID || !process.env.TELEGRAM_WEBHOOK_SECRET) {
+    return NextResponse.json({ error: 'Telegram unavailable for this workspace' }, { status: 503 });
+  }
+  try {
     const db = await getDbAsync();
     const members = await db
       .select()
@@ -34,36 +40,20 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
+  if (workspaceId !== process.env.TELEGRAM_WEBHOOK_WORKSPACE_ID || !process.env.TELEGRAM_WEBHOOK_SECRET) {
+    return NextResponse.json({ error: 'Telegram unavailable for this workspace' }, { status: 503 });
+  }
   try {
-    const body = await req.json().catch(() => ({}));
-    const workspaceId = body.workspaceId || 'ws_default';
-
     const db = await getDbAsync();
 
-    // Ensure member exists
-    const [existingMember] = await db
-      .select()
-      .from(memberships)
-      .where(eq(memberships.workspaceId, workspaceId))
-      .limit(1);
-
-    const userId = existingMember ? existingMember.userId : (body.userId || 'usr_default_admin');
-
-    if (!existingMember) {
-      await db.insert(memberships).values({
-        id: crypto.randomUUID(),
-        workspaceId,
-        userId,
-        role: 'operator',
-        permissionsJson: {},
-      });
-    }
-
     const authService = new TelegramAuthService(db);
-    const code = await authService.generateLinkingTokenAsync(workspaceId, userId);
+    const code = await authService.generateLinkingTokenAsync(workspaceId, auth.userId);
     
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://tbconnect-sales-production.up.railway.app';
+    const appUrl = process.env.SALES_ORIGIN;
     let botHandle = process.env.TELEGRAM_BOT_HANDLE || 'RelationshipAgentBot';
 
     if (botToken) {
@@ -75,11 +65,16 @@ export async function POST(req: Request) {
           botHandle = meData.result.username;
         }
 
-        // 2. Auto-register webhook with Telegram
+        // 2. Register the verification secret alongside the webhook URL
         const webhookUrl = `${appUrl}/api/webhooks/telegram`;
-        await fetch(`https://api.telegram.org/bot${botToken}/setWebhook?url=${encodeURIComponent(webhookUrl)}`);
-      } catch (err) {
-        console.error('Error auto-configuring Telegram webhook:', err);
+        const registered = await fetch(`https://api.telegram.org/bot${botToken}/setWebhook`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: webhookUrl, secret_token: process.env.TELEGRAM_WEBHOOK_SECRET }),
+        });
+        if (!registered.ok || !(await registered.json()).ok) throw new Error('Registration failed');
+      } catch {
+        return NextResponse.json({ error: 'Telegram registration failed' }, { status: 502 });
       }
     }
 

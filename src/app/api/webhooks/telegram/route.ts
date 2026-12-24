@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+import { claimDelivery } from '@/core/auth/webhook';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { TelegramAuthService } from '@/providers/telegram/auth';
@@ -9,19 +11,30 @@ export async function POST(req: Request) {
     const secretToken = req.headers.get('x-telegram-bot-api-secret-token');
     const configuredSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
 
-    if (configuredSecret && secretToken !== configuredSecret) {
+    const workspaceId = process.env.TELEGRAM_WEBHOOK_WORKSPACE_ID;
+    if (!workspaceId || !configuredSecret) return NextResponse.json({ error: 'Webhook unavailable' }, { status: 503 });
+    const supplied = Buffer.from(secretToken || '');
+    const expected = Buffer.from(configuredSecret);
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
       return NextResponse.json({ error: 'Unauthorized webhook secret' }, { status: 401 });
     }
 
-    const update = await req.json();
+    const update = await req.json().catch(() => null);
+    if (!Number.isSafeInteger(update?.update_id) || update.update_id < 0) {
+      return NextResponse.json({ error: 'Invalid update' }, { status: 400 });
+    }
     const db = await getDbAsync();
-    const authService = new TelegramAuthService(db);
+    if (!await claimDelivery(db, workspaceId, 'telegram', String(update.update_id))) {
+      return NextResponse.json({ ok: true, duplicate: true });
+    }
+    const authService = new TelegramAuthService(db, workspaceId);
     const botService = new TelegramBotService(undefined, db);
     const actionService = new ActionService(db);
 
     // 1. Handle Messages (e.g. /start link_<code>)
     if (update.message) {
       const msg = update.message;
+      if (msg.chat?.type !== 'private' || !msg.from?.id) return NextResponse.json({ ok: true });
       const text = msg.text || '';
       const chatId = String(msg.chat.id);
       const userId = String(msg.from.id);
@@ -90,7 +103,7 @@ export async function POST(req: Request) {
 
       // Verify that caller is an authorized member
       const member = await authService.getMemberByTelegramUser(fromUserId);
-      if (!member) {
+      if (!member || !['owner', 'operator'].includes(member.role) || String(member.chatId) !== chatId) {
         await botService.answerCallbackQuery(
           cb.id,
           '❌ Unauthorized: Your Telegram account is not linked to any workspace.',
@@ -109,7 +122,7 @@ export async function POST(req: Request) {
           await actionService.approveAction({
             workspaceId: member.workspaceId,
             actionId,
-            approvedBy: `telegram:@${username}`,
+            approvedBy: member.userId,
             expectedDraftVersion: draftVersion,
           });
 
@@ -125,7 +138,7 @@ export async function POST(req: Request) {
           await actionService.rejectAction({
             workspaceId: member.workspaceId,
             actionId,
-            rejectedBy: `telegram:@${username}`,
+            rejectedBy: member.userId,
             reason: 'Rejected via Telegram button',
           });
 
@@ -143,6 +156,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Webhook processing failed' }, { status: 500 });
   }
 }

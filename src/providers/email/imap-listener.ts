@@ -28,7 +28,10 @@ export class HostingerImapListener {
     return Boolean(this.user && this.pass);
   }
 
-  async syncInbox(workspaceId = 'ws_default') {
+  async syncInbox(workspaceId: string) {
+    if (!workspaceId || workspaceId !== process.env.IMAP_WORKSPACE_ID) {
+      return { ok: false, error: 'Mailbox unavailable for this workspace' };
+    }
     if (!this.isConfigured()) {
       return { ok: false, error: 'Hostinger IMAP credentials not configured (IMAP_USER, IMAP_PASSWORD)' };
     }

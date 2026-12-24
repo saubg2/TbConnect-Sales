@@ -1,18 +1,22 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { CSVContactImporter } from '@/core/contacts/csv-importer';
 
+export const dynamic = 'force-dynamic';
+
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const contentType = req.headers.get('content-type') || '';
     let csvText = '';
-    let workspaceId = 'ws_default';
     let filename = 'import.csv';
 
     if (contentType.includes('application/json')) {
       const body = await req.json();
       csvText = body.csvText || '';
-      workspaceId = body.workspaceId || 'ws_default';
       filename = body.filename || 'paste.csv';
     } else if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
@@ -22,7 +26,6 @@ export async function POST(req: Request) {
       }
       csvText = await file.text();
       filename = file.name;
-      workspaceId = (formData.get('workspaceId') as string) || 'ws_default';
     } else {
       csvText = await req.text();
     }
@@ -36,7 +39,7 @@ export async function POST(req: Request) {
     const result = await importer.importCSV(csvText, {
       workspaceId,
       filename,
-      importedBy: 'web_operator',
+      importedBy: auth.userId,
     });
 
     return NextResponse.json({ success: true, result });

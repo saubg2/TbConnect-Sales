@@ -1,3 +1,4 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { actions, memberships, relationships, contacts } from '@/db/schema';
@@ -6,12 +7,15 @@ import { ActionWorker } from '@/jobs/action-worker';
 import { MockEmailProvider } from '@/providers/email/mock';
 import { ActionService } from '@/core/actions/service';
 import { TelegramBotService } from '@/providers/telegram/bot';
-import { TelegramAuthService } from '@/providers/telegram/auth';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
     const status = searchParams.get('status') || undefined;
 
     const db = await getDbAsync();
@@ -32,9 +36,14 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
-    const workspaceId = body.workspaceId || 'ws_default';
+    if (body.action === 'run_worker' && auth.role !== 'owner') {
+      return NextResponse.json({ error: 'Owner access required' }, { status: 403 });
+    }
     const db = await getDbAsync();
 
     // Trigger queue execution worker
@@ -61,7 +70,7 @@ export async function POST(req: Request) {
       const linkedMember = allMembers.find((m: any) => {
         const rawPerms = m.permissionsJson ?? m.permissions_json ?? {};
         const perms = typeof rawPerms === 'string' ? JSON.parse(rawPerms) : rawPerms;
-        return !!perms.telegram?.chatId;
+        return ['owner', 'operator'].includes(m.role) && !!perms.telegram?.chatId;
       });
 
       if (!linkedMember) {
@@ -80,11 +89,11 @@ export async function POST(req: Request) {
       let sentCount = 0;
       for (const act of pendingActions) {
         const payload = (act.payloadJson as Record<string, any>) || {};
-        const [rel] = await db.select().from(relationships).where(eq(relationships.id, act.relationshipId)).limit(1);
+        const [rel] = await db.select().from(relationships).where(and(eq(relationships.id, act.relationshipId), eq(relationships.workspaceId, workspaceId))).limit(1);
         let contactName = 'Researcher';
         let contactEmail = 'lead@university.edu';
         if (rel) {
-          const [cnt] = await db.select().from(contacts).where(eq(contacts.id, rel.contactId)).limit(1);
+          const [cnt] = await db.select().from(contacts).where(and(eq(contacts.id, rel.contactId), eq(contacts.workspaceId, workspaceId))).limit(1);
           if (cnt) {
             contactName = cnt.name;
             contactEmail = cnt.emailNormalized;
@@ -112,7 +121,7 @@ export async function POST(req: Request) {
       const approved = await actionService.approveAction({
         workspaceId,
         actionId: body.actionId,
-        approvedBy: body.approvedBy || 'web_operator',
+        approvedBy: auth.userId,
         expectedDraftVersion: body.expectedDraftVersion,
       });
       return NextResponse.json({ success: true, action: approved });
@@ -124,7 +133,7 @@ export async function POST(req: Request) {
         actionId: body.actionId,
         newBodyText: body.newBodyText,
         newSubject: body.newSubject,
-        editedBy: body.editedBy || 'web_operator',
+        editedBy: auth.userId,
       });
       return NextResponse.json({ success: true, action: edited });
     }
@@ -133,7 +142,7 @@ export async function POST(req: Request) {
       const rejected = await actionService.rejectAction({
         workspaceId,
         actionId: body.actionId,
-        rejectedBy: body.rejectedBy || 'web_operator',
+        rejectedBy: auth.userId,
         reason: body.reason,
       });
       return NextResponse.json({ success: true, action: rejected });

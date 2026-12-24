@@ -1,3 +1,4 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { ContactService } from '@/core/contacts/service';
@@ -5,10 +6,14 @@ import { contacts, organizations } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { classifyOrganizationType } from '@/core/organizations/classify';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
     const search = searchParams.get('search') || undefined;
     const isSuppressed = searchParams.has('isSuppressed')
       ? searchParams.get('isSuppressed') === 'true'
@@ -29,9 +34,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
-    const workspaceId = body.workspaceId || 'ws_default';
     const emailNormalized = body.email.trim().toLowerCase();
 
     const db = await getDbAsync();
@@ -78,7 +85,7 @@ export async function POST(req: Request) {
         organisation: organizationName,
         country: body.country || null,
         tagsJson: body.tags || [],
-        sourceJson: { type: 'manual_entry', created_by: body.userId || 'operator' },
+        sourceJson: { type: 'manual_entry', created_by: auth.userId },
         status: 'ACTIVE',
         isSuppressed: !!body.isSuppressed,
         suppressionReason: body.isSuppressed ? (body.suppressionReason || 'Manually flagged') : null,

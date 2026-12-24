@@ -604,7 +604,7 @@ export default function ContactsPage() {
 
   const fetchMeetings = async () => {
     try {
-      const res = await fetch('/api/meetings?workspaceId=ws_default&fromDate=2026-11-27');
+      const res = await fetch('/api/meetings?fromDate=2026-11-27');
       const data = await res.json();
       if (data && data.meetings) {
         setMeetingsList(data.meetings);
@@ -618,7 +618,7 @@ export default function ContactsPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch('/api/contacts/crm?workspaceId=ws_default');
+      const res = await fetch('/api/contacts/crm');
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Unable to load contacts');
       if (data && data.records) {
@@ -730,7 +730,7 @@ export default function ContactsPage() {
     }
 
     try {
-      const res = await fetch(`/api/contacts/${contactId}?workspaceId=ws_default`);
+      const res = await fetch(`/api/contacts/${contactId}`);
       const data = await res.json();
       if (data && !data.error) {
         setSelectedProfile(data);
@@ -757,7 +757,6 @@ export default function ContactsPage() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           isSuppressed: !currentSuppressed,
           reason: !currentSuppressed ? 'Manually suppressed by operator' : undefined,
         }),
@@ -779,7 +778,6 @@ export default function ContactsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           csvText: csvInput,
           sourceName: 'web_csv_import',
         }),
@@ -864,7 +862,6 @@ export default function ContactsPage() {
       let payload: any;
       if (addKind === 'contact') {
         payload = {
-          workspaceId: 'ws_default',
           name: addForm.name,
           email: addForm.email,
           organisation: addForm.organisation,
@@ -872,7 +869,6 @@ export default function ContactsPage() {
         };
       } else if (addKind === 'organization') {
         payload = {
-          workspaceId: 'ws_default',
           name: addForm.name,
           type: addForm.type,
           website: addForm.website,
@@ -887,7 +883,6 @@ export default function ContactsPage() {
           canonicalOrganization(o.name) === canonicalOrganization(addForm.companyName)
         );
         payload = {
-          workspaceId: 'ws_default',
           name: addForm.name ? addForm.name.trim() : computeDealName(selectedContact?.name || '', addForm.companyName || ''),
           contactId: addForm.contactId || null,
           organizationId: addForm.organizationId || matchingOrg?.id || selectedContact?.organizationId || null,
@@ -944,7 +939,7 @@ export default function ContactsPage() {
           const res = await fetch(`/api/deals/${id}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workspaceId: 'ws_default', stage: targetStageKey }),
+            body: JSON.stringify({ stage: targetStageKey }),
           });
           if (!res.ok) {
             const err = await res.json();
@@ -973,7 +968,7 @@ export default function ContactsPage() {
           const res = await fetch(`/api/contacts/${id}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workspaceId: 'ws_default', stage: targetStageKey }),
+            body: JSON.stringify({ stage: targetStageKey }),
           });
           if (!res.ok) {
             const err = await res.json();
@@ -1015,7 +1010,6 @@ export default function ContactsPage() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           country: countryString,
         }),
       });
@@ -1055,7 +1049,6 @@ export default function ContactsPage() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: 'ws_default',
             name: contactDealForm.name.trim(),
             contactId,
             organizationId: matchingOrg?.id || selectedProfile.contact.organizationId || null,
@@ -1081,7 +1074,6 @@ export default function ContactsPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: 'ws_default',
             name: contactDealForm.name.trim(),
             contactId,
             organizationId: matchingOrg?.id || selectedProfile.contact.organizationId || null,
@@ -1110,7 +1102,6 @@ export default function ContactsPage() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           stage: targetStage,
           organisation: companyVal || undefined,
           organizationId: matchingOrg?.id || undefined,
@@ -1156,7 +1147,6 @@ export default function ContactsPage() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: 'ws_default',
             addProgress: { date, text },
           }),
         });
@@ -1173,7 +1163,6 @@ export default function ContactsPage() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: 'ws_default',
             addNote: { date, text },
           }),
         });
@@ -1210,7 +1199,6 @@ export default function ContactsPage() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           deleteProgressIndex: idx,
         }),
       });
@@ -1240,7 +1228,6 @@ export default function ContactsPage() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: 'ws_default',
             addProgress: { date, text },
           }),
         });
@@ -1257,7 +1244,6 @@ export default function ContactsPage() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: 'ws_default',
             addNote: { date, text },
           }),
         });
@@ -1276,7 +1262,6 @@ export default function ContactsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           contactId: selectedProfile?.contact?.id || null,
           dealId: contactDealForm.id || null,
           title: `Call with ${selectedProfile?.contact?.name || contactDealForm.name || 'Contact'}`,
@@ -1307,7 +1292,6 @@ export default function ContactsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           contactId: newMeetingForm.contactId || null,
           title: newMeetingForm.title.trim() || (selectedC ? `Meeting with ${selectedC.name}` : 'Scheduled Meeting'),
           meetingDate: newMeetingForm.meetingDate,
@@ -1326,7 +1310,6 @@ export default function ContactsPage() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId: 'ws_default',
             addProgress: { date: newMeetingForm.meetingDate, text: noteText },
           }),
         });
@@ -1353,7 +1336,7 @@ export default function ContactsPage() {
   const handleDeleteMeeting = async (meetingId: string) => {
     if (!confirm('Are you sure you want to remove this meeting?')) return;
     try {
-      const res = await fetch(`/api/meetings/${meetingId}?workspaceId=ws_default`, {
+      const res = await fetch(`/api/meetings/${meetingId}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Failed to delete meeting');
@@ -1375,7 +1358,6 @@ export default function ContactsPage() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           name: dealEditForm.name.trim(),
           stage: dealEditForm.stage || 'QUALIFICATION',
           contactId: dealEditForm.contactId || null,
@@ -1404,7 +1386,7 @@ export default function ContactsPage() {
     if (!confirm('Are you sure you want to delete this deal?')) return;
     setDealSaving(true);
     try {
-      const res = await fetch(`/api/deals/${dealId}?workspaceId=ws_default`, {
+      const res = await fetch(`/api/deals/${dealId}`, {
         method: 'DELETE',
       });
       if (!res.ok) {

@@ -1,12 +1,18 @@
+import { validReferences } from '@/core/auth/references';
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { and, desc, eq, gte } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { meetings, contacts, deals } from '@/db/schema';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
     const fromDate = searchParams.get('fromDate') || '2026-11-27';
 
     const db = await getDbAsync();
@@ -31,8 +37,8 @@ export async function GET(req: Request) {
         dealStage: deals.stage,
       })
       .from(meetings)
-      .leftJoin(contacts, eq(contacts.id, meetings.contactId))
-      .leftJoin(deals, eq(deals.id, meetings.dealId))
+      .leftJoin(contacts, and(eq(contacts.id, meetings.contactId), eq(contacts.workspaceId, meetings.workspaceId)))
+      .leftJoin(deals, and(eq(deals.id, meetings.dealId), eq(deals.workspaceId, meetings.workspaceId)))
       .where(and(eq(meetings.workspaceId, workspaceId), gte(meetings.meetingDate, fromDate)))
       .orderBy(meetings.meetingDate);
 
@@ -43,15 +49,20 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
-    const workspaceId = body.workspaceId || 'ws_default';
 
     if (!body.meetingDate) {
       return NextResponse.json({ error: 'Meeting date is required' }, { status: 400 });
     }
 
     const db = await getDbAsync();
+    if (!await validReferences(db, workspaceId, body)) {
+      return NextResponse.json({ error: 'Invalid workspace reference' }, { status: 400 });
+    }
     const newMeeting = {
       id: crypto.randomUUID(),
       workspaceId,

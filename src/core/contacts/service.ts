@@ -96,7 +96,7 @@ export class ContactService {
       const [ag] = await this.db
         .select()
         .from(agents)
-        .where(eq(agents.id, relationship.agentId))
+        .where(and(eq(agents.id, relationship.agentId), eq(agents.workspaceId, workspaceId)))
         .limit(1);
       agent = ag || null;
 

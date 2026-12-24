@@ -1,13 +1,17 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { actions, contacts, messages, relationships } from '@/db/schema';
 import type { Relationship } from '@/db/schema';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
     const db = await getDbAsync();
 
     // Inbox contains actual inbound conversations and reply drafts requiring attention,
@@ -17,9 +21,9 @@ export async function GET(req: Request) {
         eq(relationships.workspaceId, workspaceId),
         sql`(
           exists (select 1 from messages m
-            where m.relationship_id = ${relationships.id} and m.direction = 'INBOUND')
+            where m.workspace_id = ${relationships.workspaceId} and m.relationship_id = ${relationships.id} and m.direction = 'INBOUND')
           or exists (select 1 from actions a
-            where a.relationship_id = ${relationships.id}
+            where a.workspace_id = ${relationships.workspaceId} and a.relationship_id = ${relationships.id}
               and a.status in ('AWAITING_APPROVAL', 'WAITING', 'PENDING'))
         )`,
       ))

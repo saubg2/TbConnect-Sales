@@ -1,3 +1,5 @@
+import { validReferences } from '@/core/auth/references';
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
@@ -23,9 +25,13 @@ const validStages = [
   'OPTED_OUT',
 ];
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
-    const workspaceId = new URL(req.url).searchParams.get('workspaceId') || 'ws_default';
     const db = await getDbAsync();
     const [record] = await db
       .select({
@@ -47,8 +53,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
         organizationName: organizations.name,
       })
       .from(deals)
-      .leftJoin(contacts, eq(contacts.id, deals.contactId))
-      .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+      .leftJoin(contacts, and(eq(contacts.id, deals.contactId), eq(contacts.workspaceId, deals.workspaceId)))
+      .leftJoin(organizations, and(eq(organizations.id, deals.organizationId), eq(organizations.workspaceId, deals.workspaceId)))
       .where(and(eq(deals.id, params.id), eq(deals.workspaceId, workspaceId)))
       .limit(1);
 
@@ -63,10 +69,15 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
-    const workspaceId = body.workspaceId || 'ws_default';
     const db = await getDbAsync();
+    if (!await validReferences(db, workspaceId, body)) {
+      return NextResponse.json({ error: 'Invalid workspace reference' }, { status: 400 });
+    }
 
     const updateData: Record<string, any> = {
       updatedAt: new Date(),
@@ -111,7 +122,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       const dateStr = body.addNote.date ? String(body.addNote.date).trim() : new Date().toISOString().slice(0, 10);
       const textStr = typeof body.addNote === 'string' ? body.addNote.trim() : String(body.addNote.text || '').trim();
       if (textStr) {
-        const [currentDeal] = await db.select({ description: deals.description }).from(deals).where(eq(deals.id, params.id)).limit(1);
+        const [currentDeal] = await db.select({ description: deals.description }).from(deals).where(and(eq(deals.id, params.id), eq(deals.workspaceId, workspaceId))).limit(1);
         const prevDesc = currentDeal?.description ? currentDeal.description.trim() + '\n' : '';
         updateData.description = `${prevDesc}[${dateStr}] ${textStr}`;
       }
@@ -164,8 +175,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         organizationName: organizations.name,
       })
       .from(deals)
-      .leftJoin(contacts, eq(contacts.id, deals.contactId))
-      .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+      .leftJoin(contacts, and(eq(contacts.id, deals.contactId), eq(contacts.workspaceId, deals.workspaceId)))
+      .leftJoin(organizations, and(eq(organizations.id, deals.organizationId), eq(organizations.workspaceId, deals.workspaceId)))
       .where(eq(deals.id, updated.id))
       .limit(1);
 
@@ -176,8 +187,10 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 }
 
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, 'owner');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
-    const workspaceId = new URL(req.url).searchParams.get('workspaceId') || 'ws_default';
     const db = await getDbAsync();
 
     await db

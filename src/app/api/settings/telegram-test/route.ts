@@ -1,19 +1,22 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { TelegramBotService } from '@/providers/telegram/bot';
 import { memberships } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+
+export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
-
     const db = await getDbAsync();
     const members = await db
       .select()
       .from(memberships)
-      .where(eq(memberships.workspaceId, workspaceId));
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, auth.userId)));
 
     const linked = members.find((m: any) => {
       const rawPerms = m.permissionsJson ?? m.permissions_json ?? {};

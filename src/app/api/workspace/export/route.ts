@@ -1,13 +1,14 @@
+import { authorize } from '@/core/auth/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { ComplianceService } from '@/core/compliance/export-delete';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  const auth = await authorize(request, 'owner');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
-    const { searchParams } = new URL(request.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
-
     const exportData = await ComplianceService.exportWorkspaceData(workspaceId);
     return NextResponse.json(exportData);
   } catch (error: any) {

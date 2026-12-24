@@ -462,7 +462,7 @@ export class DecisionEngine {
         const linkedMember = allMembers.find((m: any) => {
           const rawPerms = m.permissionsJson ?? m.permissions_json ?? {};
           const perms = typeof rawPerms === 'string' ? JSON.parse(rawPerms) : rawPerms;
-          return !!perms.telegram?.chatId;
+          return ['operator', 'owner'].includes(m.role) && !!perms.telegram?.chatId;
         });
 
         if (linkedMember) {

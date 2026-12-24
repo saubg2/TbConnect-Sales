@@ -1,14 +1,18 @@
+import { validReferences } from '@/core/auth/references';
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { ContactService } from '@/core/contacts/service';
 import { contacts, relationships, agents } from '@/db/schema';
 
-export async function GET(req: Request, { params }: { params: { id: string } }) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
+export const dynamic = 'force-dynamic';
 
+export async function GET(req: Request, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
+  try {
     const db = await getDbAsync();
     const service = new ContactService(db);
     const profile = await service.getContactFullProfile(workspaceId, params.id);
@@ -20,19 +24,27 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
-    const workspaceId = body.workspaceId || 'ws_default';
     const db = await getDbAsync();
+    if (!await validReferences(db, workspaceId, body)) {
+      return NextResponse.json({ error: 'Invalid workspace reference' }, { status: 400 });
+    }
     const service = new ContactService(db);
 
+    if (!await service.getContact(workspaceId, params.id)) {
+      return NextResponse.json({ error: 'Contact not found' }, { status: 404 });
+    }
     if (body.isSuppressed !== undefined) {
       const updated = await service.setSuppression({
         workspaceId,
         contactId: params.id,
         isSuppressed: body.isSuppressed,
         reason: body.suppressionReason || body.reason,
-        userId: body.userId || 'operator',
+        userId: auth.userId,
       });
       return NextResponse.json({ contact: updated });
     }

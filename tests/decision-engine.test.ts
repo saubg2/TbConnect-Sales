@@ -48,14 +48,14 @@ describe('Phase 0: Decision Engine & Contracts Test Suite', () => {
     // 3. Validated decision generated
     expect(result.decision).toBeDefined();
     expect(result.decision?.intent).toBe('information_request');
-    expect(result.decision?.next_action).toBe('SEND_EMAIL');
+    expect(result.decision?.next_action).toBe('REQUEST_APPROVAL');
     expect(result.decision?.draft_required).toBe(true);
 
     // 4. Action persisted in database
     expect(result.action).toBeDefined();
-    expect(result.action?.type).toBe('SEND_EMAIL');
-    expect(result.action?.status).toBe('PENDING');
-    expect(result.action?.approvalRequired).toBe(false);
+    expect(result.action?.type).toBe('REQUEST_APPROVAL');
+    expect(result.action?.status).toBe('AWAITING_APPROVAL');
+    expect(result.action?.approvalRequired).toBe(true);
 
     // Verify draft payload
     const payload = result.action?.payloadJson as any;

@@ -108,7 +108,7 @@ export class ActionWorker {
     const [rel] = await this.db
       .select()
       .from(relationships)
-      .where(eq(relationships.id, action.relationshipId))
+      .where(and(eq(relationships.id, action.relationshipId), eq(relationships.workspaceId, workspaceId)))
       .limit(1);
 
     if (!rel) {
@@ -122,7 +122,7 @@ export class ActionWorker {
     const [contact] = await this.db
       .select()
       .from(contacts)
-      .where(eq(contacts.id, rel.contactId))
+      .where(and(eq(contacts.id, rel.contactId), eq(contacts.workspaceId, workspaceId)))
       .limit(1);
 
     // 3. Pre-Send Global Suppression Check (Foundational Safety Invariant)

@@ -49,7 +49,7 @@ export default function AgentsPage() {
   const fetchAgents = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/agents?workspaceId=ws_default');
+      const res = await fetch('/api/agents');
       const data = await res.json();
       if (data && data.agents && data.agents.length > 0) {
         setAgentsList(data.agents);
@@ -119,7 +119,6 @@ export default function AgentsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           action: 'update',
           agentId: selectedAgent.id,
           data: payload,

@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { createHash, randomBytes } from 'node:crypto';
+import { signIn, sessionName } from '@/core/auth/session';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createTestDb } from './setup';
 import { setDb } from '@/db/client';
-import { workspaces, organizations, contacts, deals } from '@/db/schema';
+import { memberships, workspaces, organizations, contacts, deals } from '@/db/schema';
 import { POST as createDeal } from '@/app/api/deals/route';
 import { PATCH as updateDeal, DELETE as deleteDeal, GET as getDeal } from '@/app/api/deals/[id]/route';
 
@@ -31,6 +33,8 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
   const workspaceId = 'ws_default';
   let contactId: string;
   let organizationId: string;
+  let headers: Record<string, string>;
+  afterEach(() => vi.unstubAllEnvs());
 
   beforeEach(async () => {
     const context = await createTestDb();
@@ -41,6 +45,17 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
       id: workspaceId,
       name: 'Default Test Workspace',
     }).onConflictDoNothing();
+
+    const userId = 'test-owner';
+    await db.insert(memberships).values({ workspaceId, userId, role: 'owner' });
+    const key = randomBytes(32).toString('hex');
+    const keyHash = createHash('sha256').update(key).digest('hex');
+    const origin = 'https://crm.example.test';
+    vi.stubEnv('SALES_ORIGIN', origin);
+    vi.stubEnv('SALES_SESSION_SECRET', randomBytes(32).toString('hex'));
+    vi.stubEnv('SALES_ACCOUNTS_JSON', JSON.stringify([{ workspaceId, userId, keyHash }]));
+    const token = await signIn(userId, key);
+    headers = { 'Content-Type': 'application/json', origin, cookie: sessionName + '=' + token };
 
     organizationId = 'org_' + Math.random().toString(36).substring(7);
     await db.insert(organizations).values({
@@ -65,7 +80,7 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
   it('creates a deal with all user-specified fields (Name, Org, Contact, Stage, Amount, Closing Date, Description)', async () => {
     const req = new Request('http://localhost:3000/api/deals', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         workspaceId,
         name: 'Dr. Ramesh Sharma + Apollo Hospital',
@@ -117,7 +132,7 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
     // 1. Create deal
     const createReq = new Request('http://localhost:3000/api/deals', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         workspaceId,
         name: 'Dr. Ramesh Sharma + Apollo Hospital',
@@ -132,7 +147,7 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
     // 2. Drag and drop onto PROPOSAL_PRICE_QUOTE
     const patchReq = new Request(`http://localhost:3000/api/deals/${deal.id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         workspaceId,
         stage: 'PROPOSAL_PRICE_QUOTE',
@@ -152,7 +167,7 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
   it('edits deal details (amount, description, closingDate) and supports deletion', async () => {
     const createReq = new Request('http://localhost:3000/api/deals', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         workspaceId,
         name: 'Initial Deal',
@@ -165,7 +180,7 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
     // Edit deal
     const editReq = new Request(`http://localhost:3000/api/deals/${deal.id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         workspaceId,
         name: 'Dr. Ramesh Sharma + Apollo Hospital (Contract v2)',
@@ -182,6 +197,7 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
     // Delete deal
     const delReq = new Request(`http://localhost:3000/api/deals/${deal.id}?workspaceId=${workspaceId}`, {
       method: 'DELETE',
+      headers,
     });
     const delRes = await deleteDeal(delReq, { params: { id: deal.id } });
     expect(delRes.status).toBe(200);
@@ -189,6 +205,7 @@ describe('Deals & Pipeline Drag-and-Drop Test Suite', () => {
     // Verify deleted
     const getReq = new Request(`http://localhost:3000/api/deals/${deal.id}?workspaceId=${workspaceId}`, {
       method: 'GET',
+      headers,
     });
     const getRes = await getDeal(getReq, { params: { id: deal.id } });
     expect(getRes.status).toBe(404);

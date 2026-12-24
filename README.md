@@ -99,3 +99,33 @@ erDiagram
 6. **`messages`**: Raw and parsed communications (`direction`, `channel`, `subject`, `body_text`, `status`, `metadata_json`).
 7. **`actions`**: Persisted action queue (`type`, `status`, `scheduled_at`, `payload_json`, `approval_required`, `idempotency_key`).
 8. **`events`**: Append-only audit history of all transitions and webhook events.
+
+## Sales access and deployment
+
+Configure the following variables before deploying the login changes.
+
+1. Set SALES_ORIGIN to the exact public HTTPS origin without a trailing slash.
+   Set SALES_SESSION_SECRET to a unique random value generated with
+   \`openssl rand -hex 32\`. Rotating it expires all sessions.
+2. Verify the target workspace and existing memberships in the production database.
+   Remove unauthorized memberships and review Telegram links. Each account needs
+   one unique user ID, a workspace ID and a role of owner, operator or viewer.
+   Run \`node src/scripts/generate-sales-account.js USER_ID WORKSPACE_ID\`
+   for each verified membership. Send the access key privately to that person.
+   Set SALES_ACCOUNTS_JSON to a JSON array of the generated objects containing
+   only userId, workspaceId and keyHash. Never commit the keys or this variable.
+   Replacing an account key or removing it invalidates that account's sessions.
+3. Configure RESEND_WEBHOOK_SECRET and RESEND_WEBHOOK_WORKSPACE_ID together.
+   The webhook accepts signed events up to five minutes old. Configure the
+   Telegram bot token, TELEGRAM_WEBHOOK_SECRET and TELEGRAM_WEBHOOK_WORKSPACE_ID.
+   Register the same secret with Telegram using the Settings linking flow.
+   Use one dedicated workspace per provider. Set IMAP_WORKSPACE_ID for inbox sync.
+4. Verify login and a read-only query first. Viewers can read, operators can
+   edit records and approve messages, and owners can manage agents, delete,
+   export, run the worker and change the emergency stop. Check webhook delivery
+   and confirm a duplicate has no effect. Telegram updates are claimed before
+   processing, so inspect failures before attempting a manual retry.
+
+The private CSV and candidate JSON files are local inputs for import scripts.
+Provision them separately with restricted access. Earlier commits may still
+contain personal data. Coordinate any history cleanup with repository owners.

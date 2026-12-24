@@ -51,6 +51,7 @@ describe('Phase 6: Productisation, Multi-Provider & Beta Readiness Test Suite', 
         permissions: { allowCommercialPricing: false },
       },
       contact: {
+        isSuppressed: false,
         name: 'Alex Rivera',
         email: 'alex@cloudflow.io',
         organisation: 'CloudFlow',

@@ -1,3 +1,5 @@
+import { validReferences } from '@/core/auth/references';
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { and, desc, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
@@ -24,8 +26,12 @@ const validStages = [
   'OPTED_OUT',
 ];
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request) {
-  const workspaceId = new URL(req.url).searchParams.get('workspaceId') || 'ws_default';
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   const db = await getDbAsync();
   const records = await db
     .select({
@@ -47,8 +53,8 @@ export async function GET(req: Request) {
       organizationName: organizations.name,
     })
     .from(deals)
-    .leftJoin(contacts, eq(contacts.id, deals.contactId))
-    .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+    .leftJoin(contacts, and(eq(contacts.id, deals.contactId), eq(contacts.workspaceId, deals.workspaceId)))
+    .leftJoin(organizations, and(eq(organizations.id, deals.organizationId), eq(organizations.workspaceId, deals.workspaceId)))
     .where(eq(deals.workspaceId, workspaceId))
     .orderBy(desc(deals.updatedAt));
 
@@ -56,6 +62,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
     if (!String(body.name || '').trim()) {
@@ -73,9 +82,12 @@ export async function POST(req: Request) {
     }
 
     const db = await getDbAsync();
+    if (!await validReferences(db, workspaceId, body)) {
+      return NextResponse.json({ error: 'Invalid workspace reference' }, { status: 400 });
+    }
     const [deal] = await db.insert(deals).values({
       id: crypto.randomUUID(),
-      workspaceId: body.workspaceId || 'ws_default',
+      workspaceId,
       owner: body.owner || 'saubconsulting',
       name: body.name.trim(),
       contactId: body.contactId || null,
@@ -108,8 +120,8 @@ export async function POST(req: Request) {
         organizationName: organizations.name,
       })
       .from(deals)
-      .leftJoin(contacts, eq(contacts.id, deals.contactId))
-      .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+      .leftJoin(contacts, and(eq(contacts.id, deals.contactId), eq(contacts.workspaceId, deals.workspaceId)))
+      .leftJoin(organizations, and(eq(organizations.id, deals.organizationId), eq(organizations.workspaceId, deals.workspaceId)))
       .where(eq(deals.id, deal.id))
       .limit(1);
 

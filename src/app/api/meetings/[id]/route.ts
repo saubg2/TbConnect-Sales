@@ -1,13 +1,16 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { meetings } from '@/db/schema';
 
-export async function DELETE(req: Request, { params }: { params: { id: string } }) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
+export const dynamic = 'force-dynamic';
 
+export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, 'owner');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
+  try {
     const db = await getDbAsync();
     await db
       .delete(meetings)
@@ -20,9 +23,11 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
-    const workspaceId = body.workspaceId || 'ws_default';
 
     const updateData: Record<string, any> = { updatedAt: new Date() };
     if (body.meetingDate !== undefined) updateData.meetingDate = String(body.meetingDate).slice(0, 10);

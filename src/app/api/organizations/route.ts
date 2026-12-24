@@ -1,13 +1,17 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { asc, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { organizations } from '@/db/schema';
 import { classifyOrganizationType } from '@/core/organizations/classify';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
     const db = await getDbAsync();
     const records = await db.select().from(organizations)
       .where(eq(organizations.workspaceId, workspaceId))
@@ -19,6 +23,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await authorize(req, 'operator');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await req.json();
     const name = String(body.name || '').trim();
@@ -26,7 +33,7 @@ export async function POST(req: Request) {
     const db = await getDbAsync();
     const [organization] = await db.insert(organizations).values({
       id: crypto.randomUUID(),
-      workspaceId: body.workspaceId || 'ws_default',
+      workspaceId,
       name,
       type: body.type || classifyOrganizationType(name),
       website: body.website || null,

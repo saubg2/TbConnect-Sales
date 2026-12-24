@@ -20,36 +20,28 @@ export class ResendInboundAdapter implements EmailInboundAdapter {
     const svixTimestamp = headers.get('svix-timestamp') || headers.get('webhook-timestamp');
     const svixSignature = headers.get('svix-signature') || headers.get('webhook-signature');
 
-    // If webhook secret is configured, verify HMAC signature
-    if (this.webhookSecret && svixId && svixTimestamp && svixSignature) {
-      const secret = this.webhookSecret.startsWith('whsec_')
-        ? this.webhookSecret.substring(6)
-        : this.webhookSecret;
-
-      const secretBuffer = Buffer.from(secret, 'base64');
-      const toSign = `${svixId}.${svixTimestamp}.${rawBody}`;
-      const expectedSig = crypto
-        .createHmac('sha256', secretBuffer)
-        .update(toSign)
-        .digest('base64');
-
-      const signatures = svixSignature.split(' ').map((s) => s.split(',')[1] || s);
-      const isMatch = signatures.some((sig) => sig === `v1,${expectedSig}` || sig === expectedSig);
-
-      if (!isMatch) {
-        throw new Error('Invalid Resend webhook signature');
-      }
+    if (!this.webhookSecret || !svixId || !svixTimestamp || !svixSignature ||
+        !/^\d+$/.test(svixTimestamp) || Math.abs(Date.now() / 1000 - Number(svixTimestamp)) > 300) {
+      throw new Error('Invalid webhook credentials or timestamp');
     }
+    const secret = Buffer.from(this.webhookSecret.replace(/^whsec_/, ''), 'base64');
+    if (secret.length < 16) throw new Error('Invalid webhook secret');
+    const expected = crypto.createHmac('sha256', secret)
+      .update([svixId, svixTimestamp, rawBody].join('.')).digest();
+    const verified = svixSignature.split(' ').some(entry => {
+      const [version, value] = entry.split(',');
+      if (version !== 'v1' || !value) return false;
+      const supplied = Buffer.from(value, 'base64');
+      return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+    });
+    if (!verified) throw new Error('Invalid Resend webhook signature');
 
-    let payload: any;
-    try {
-      payload = JSON.parse(rawBody);
-    } catch {
-      payload = { rawBody };
+    const payload = JSON.parse(rawBody);
+    if (typeof payload?.type !== 'string' || !payload.type || !payload.data) {
+      throw new Error('Invalid Resend webhook payload');
     }
-
-    const eventType = payload.type || 'email.received';
-    const providerEventId = payload.data?.id || payload.id || svixId || `resend_${crypto.randomUUID()}`;
+    const eventType = payload.type;
+    const providerEventId = svixId;
 
     return {
       provider: 'resend',

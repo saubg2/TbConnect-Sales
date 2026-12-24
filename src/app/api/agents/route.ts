@@ -1,12 +1,15 @@
+import { authorize } from '@/core/auth/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { AgentService } from '@/core/agents/service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  const auth = await authorize(request, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const { searchParams } = new URL(request.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
     const agentId = searchParams.get('agentId');
 
     if (agentId) {
@@ -17,7 +20,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ agent });
     }
 
-    const agentsList = await AgentService.listAgents(workspaceId);
+    const agentsList = await AgentService.listAgents(workspaceId, undefined, auth.role !== 'viewer');
     return NextResponse.json({ agents: agentsList });
   } catch (error: any) {
     console.error('Error fetching agents:', error);
@@ -26,20 +29,23 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await authorize(request, 'owner');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
     const body = await request.json();
-    const { workspaceId = 'ws_default', action, agentId, data } = body;
+    const { action, agentId, data } = body;
 
     if (action === 'update') {
       if (!agentId) {
         return NextResponse.json({ error: 'agentId is required for update' }, { status: 400 });
       }
-      const updated = await AgentService.updateAgent(workspaceId, agentId, data);
+      const updated = await AgentService.updateAgent(workspaceId, agentId, data, auth.userId);
       return NextResponse.json({ success: true, agent: updated });
     }
 
     if (action === 'create') {
-      const created = await AgentService.createAgent(workspaceId, data);
+      const created = await AgentService.createAgent(workspaceId, data, auth.userId);
       return NextResponse.json({ success: true, agent: created });
     }
 

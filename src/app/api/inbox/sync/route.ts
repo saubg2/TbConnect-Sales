@@ -1,12 +1,15 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { HostingerImapListener } from '@/providers/email/imap-listener';
 
-export async function POST(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
+export const dynamic = 'force-dynamic';
 
+export async function POST(req: Request) {
+  const auth = await authorize(req, 'owner');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
+  try {
     const db = await getDbAsync();
     const listener = new HostingerImapListener(undefined, db);
 

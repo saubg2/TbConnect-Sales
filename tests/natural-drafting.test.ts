@@ -41,7 +41,7 @@ describe('Phase 2: LLM & Natural Drafting Test Suite', () => {
     });
 
     expect(turn1.relationship.stage).toBe('ENGAGED');
-    expect(turn1.decision?.next_action).toBe('SEND_EMAIL');
+    expect(turn1.decision?.next_action).toBe('REQUEST_APPROVAL');
 
     // Simulate agent sending the drafted reply
     await db.insert(messages).values({
@@ -94,8 +94,8 @@ describe('Phase 2: LLM & Natural Drafting Test Suite', () => {
     expect(turn3.relationship.stage).toBe('ENGAGED');
     const turn3Facts = (turn3.relationship.factsJson as string[]) || [];
     expect(turn3.relationship.summary).toBeDefined();
-    expect(turn3.action?.status).toBe('PENDING');
-    expect(turn3.action?.type).toBe('SEND_EMAIL');
+    expect(turn3.action?.status).toBe('AWAITING_APPROVAL');
+    expect(turn3.action?.type).toBe('REQUEST_APPROVAL');
   });
 
   it('demonstrates Phase 2 Exit Gate: commercial pricing inquiry strictly escalates to human approval', async () => {

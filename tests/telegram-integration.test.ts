@@ -40,7 +40,7 @@ describe('Phase 5: Telegram Operational Interface Test Suite', () => {
       .returning();
 
     // 2. Generate linking token
-    const token = authService.generateLinkingToken(workspace.id, member.userId);
+    const token = await authService.generateLinkingTokenAsync(workspace.id, member.userId);
     expect(token).toContain('link_');
 
     // 3. User links Telegram chat

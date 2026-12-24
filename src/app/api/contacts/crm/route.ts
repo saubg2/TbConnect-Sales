@@ -1,12 +1,16 @@
+import { authorize } from '@/core/auth/session';
 import { NextResponse } from 'next/server';
 import { and, desc, eq } from 'drizzle-orm';
 import { getDbAsync } from '@/db/client';
 import { contacts, deals, organizations, relationships } from '@/db/schema';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request) {
+  const auth = await authorize(req, 'viewer');
+  if (auth instanceof NextResponse) return auth;
+  const { workspaceId } = auth;
   try {
-    const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get('workspaceId') || 'ws_default';
     const db = await getDbAsync();
     const records = await db
       .select({
@@ -70,8 +74,8 @@ export async function GET(req: Request) {
         organizationName: organizations.name,
       })
       .from(deals)
-      .leftJoin(contacts, eq(contacts.id, deals.contactId))
-      .leftJoin(organizations, eq(organizations.id, deals.organizationId))
+      .leftJoin(contacts, and(eq(contacts.id, deals.contactId), eq(contacts.workspaceId, deals.workspaceId)))
+      .leftJoin(organizations, and(eq(organizations.id, deals.organizationId), eq(organizations.workspaceId, deals.workspaceId)))
       .where(eq(deals.workspaceId, workspaceId))
       .orderBy(desc(deals.updatedAt));
 

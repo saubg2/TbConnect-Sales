@@ -1,3 +1,4 @@
+import { claimDelivery } from '@/core/auth/webhook';
 import { NextResponse } from 'next/server';
 import { getDbAsync } from '@/db/client';
 import { ResendInboundAdapter } from '@/providers/email/resend-inbound';
@@ -6,23 +7,23 @@ import { DecisionEngine } from '@/core/relationships/decision-engine';
 import { getLLMProvider } from '@/providers/llm';
 
 export async function POST(req: Request) {
+  const workspaceId = process.env.RESEND_WEBHOOK_WORKSPACE_ID;
+  if (!workspaceId || !process.env.RESEND_WEBHOOK_SECRET) {
+    return NextResponse.json({ error: 'Webhook unavailable' }, { status: 503 });
+  }
+  const adapter = new ResendInboundAdapter();
+  const event = await adapter.verifyWebhook(await req.text(), req.headers).catch(() => null);
+  if (!event) return NextResponse.json({ error: 'Invalid webhook' }, { status: 401 });
+
   try {
-    const rawBody = await req.text();
-    const headers = req.headers;
-
-    const adapter = new ResendInboundAdapter();
-    const inboundEvent = await adapter.verifyWebhook(rawBody, headers);
-
     const db = await getDbAsync();
-    const llm = getLLMProvider();
-    const decisionEngine = new DecisionEngine(db, llm);
-    const processor = new DeliveryEventsProcessor(db, decisionEngine);
-
-    const workspaceId = headers.get('x-workspace-id') || 'ws_default';
-    const result = await processor.processEvent(workspaceId, inboundEvent);
-
+    const result = await db.transaction(async (tx: any) => {
+      if (!await claimDelivery(tx, workspaceId, 'resend', event.providerEventId)) return { duplicate: true };
+      const decisionEngine = new DecisionEngine(tx, getLLMProvider());
+      return new DeliveryEventsProcessor(tx, decisionEngine).processEvent(workspaceId, event);
+    });
     return NextResponse.json({ success: true, result });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: 'Webhook processing failed' }, { status: 500 });
   }
 }

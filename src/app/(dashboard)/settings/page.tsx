@@ -37,14 +37,14 @@ export default function SettingsPage() {
   const fetchSettings = async () => {
     try {
       // 1. Fetch Telegram operators & members
-      const res = await fetch('/api/settings/telegram-link?workspaceId=ws_default');
+      const res = await fetch('/api/settings/telegram-link');
       const data = await res.json();
       if (data && data.members) {
         setMembers(data.members);
       }
 
       // 2. Fetch emergency stop state
-      const emRes = await fetch('/api/workspace/emergency-stop?workspaceId=ws_default');
+      const emRes = await fetch('/api/workspace/emergency-stop');
       const emData = await emRes.json();
       if (emData && typeof emData.emergencyStopActive === 'boolean') {
         setEmergencyActive(emData.emergencyStopActive);
@@ -64,7 +64,7 @@ export default function SettingsPage() {
     setTestLoading(true);
     setTestResult(null);
     try {
-      const res = await fetch('/api/settings/telegram-test?workspaceId=ws_default', {
+      const res = await fetch('/api/settings/telegram-test', {
         method: 'POST',
       });
       const data = await res.json();
@@ -88,8 +88,6 @@ export default function SettingsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
-          userId: 'usr_default_admin',
         }),
       });
       const data = await res.json();
@@ -118,7 +116,6 @@ export default function SettingsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           enabled: !emergencyActive,
           reason: !emergencyActive ? 'Manual emergency stop triggered from Settings' : 'Resumed by operator',
         }),

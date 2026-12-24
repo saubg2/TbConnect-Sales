@@ -33,8 +33,8 @@ export default function ActionsPage() {
   const fetchActions = async () => {
     setLoading(true);
     try {
-      let url = `/api/actions?workspaceId=ws_default`;
-      if (statusFilter !== 'all') url += `&status=${statusFilter}`;
+      let url = `/api/actions`;
+      if (statusFilter !== 'all') url += `?status=${statusFilter}`;
       const res = await fetch(url);
       const data = await res.json();
       if (data && data.actions) {
@@ -42,7 +42,7 @@ export default function ActionsPage() {
       }
 
       // Check emergency stop
-      const emRes = await fetch(`/api/workspace/emergency-stop?workspaceId=ws_default`);
+      const emRes = await fetch(`/api/workspace/emergency-stop`);
       const emData = await emRes.json();
       if (emData && typeof emData.emergencyStopActive === 'boolean') {
         setEmergencyActive(emData.emergencyStopActive);
@@ -65,7 +65,6 @@ export default function ActionsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           enabled: !emergencyActive,
           reason: !emergencyActive ? 'Manual emergency stop triggered from Actions Dashboard' : 'Resumed by operator',
         }),
@@ -86,7 +85,6 @@ export default function ActionsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           action: 'run_worker',
         }),
       });
@@ -110,7 +108,6 @@ export default function ActionsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           action: 'notify_telegram',
         }),
       });
@@ -134,7 +131,6 @@ export default function ActionsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId: 'ws_default',
           action: actionType,
           actionId,
           ...extra,
